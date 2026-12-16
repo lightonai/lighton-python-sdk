@@ -32,6 +32,7 @@ This SDK wraps the LightOn API. Create an account and get an API key on [console
 - [API keys](#api-keys)
 - [Client configuration](#client-configuration)
 - [Errors](#errors)
+- [Deprecation warnings](#deprecation-warnings)
 - [Agent Frameworks](#agent-frameworks)
 
 ## Quick start
@@ -1243,6 +1244,34 @@ Anything the attributes above don't name is still on `.body`.
 Retries are handled for you: connection failures and HTTP 429 are retried per
 [Client configuration](#client-configuration) before any exception reaches you, so a
 `RateLimitError` means the retries were already spent. 5xx is never retried.
+
+## Deprecation warnings
+
+When a call lands on an endpoint the API is retiring, the response carries the date that
+endpoint stops working. The SDK turns that into a warning on the call itself, so you hear
+about it with time to react rather than the day it breaks:
+
+```text
+EndOfLifeWarning: POST /api/v2/chat/document/search is deprecated and stops working on
+2026-06-30. Use /api/v3/search instead.
+```
+
+You get it **once per endpoint, per process**, whatever the call was: a read, a write, a
+streamed `ask`, or one that came back an error. Ids in the path are collapsed, which is
+why the message says `/api/v3/files/{id}`: a loop over a thousand files warns once rather
+than a thousand times. An endpoint with no published end-of-life date is silent.
+
+It is a plain Python warning (`EndOfLifeWarning`, a `UserWarning` subclass), so it prints
+on stderr with no logging setup, and the usual filters apply:
+
+```python
+import warnings
+
+from lighton import EndOfLifeWarning
+
+warnings.filterwarnings("error", category=EndOfLifeWarning)   # fail CI on a sunset date
+warnings.filterwarnings("ignore", category=EndOfLifeWarning)  # or keep it quiet
+```
 
 ## Agent Frameworks
 

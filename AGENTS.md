@@ -13,6 +13,7 @@ Design decisions for the LightOn Python SDK. Read before changing architecture.
 lighton/
   __init__.py        # public exports: LightOn, LightOnConfiguration, Workspace
   _client.py         # LightOn client: httpx wrapper, _request, lifecycle, composes verb mixins
+  _deprecation.py    # EndOfLifeWarning: reads the API's Sunset/Link headers, warns once per endpoint
   utils.py           # request-body helpers (_compact, _ids) shared by the verbs
   verbs/             # one primary verb per file, each a mixin on LightOn
     _base.py         # _VerbClient: declares _request (LightOn provides the real one)
@@ -142,6 +143,22 @@ a field whose full domain is known, `workspace_type`/`document_upload_method` st
   Multipart `File.create` reads the file into memory (not a streamed handle) so a 429 retry
   can resend the same body, a consumed handle would resend empty.
 - **Timeout** default: `connect=5s`, read/write/pool `120s`.
+- **End-of-life warnings.** A deprecated endpoint answers with RFC 8594 headers
+  (`Deprecation: true`, `Sunset: <HTTP-date>`, and `Link: <path>; rel="successor-version"`
+  when a replacement exists). **Both** transport paths hand every response to
+  `_deprecation.warn_on_end_of_life` before the success/error branch: `_request`, and
+  `_stream` inside its `with` (headers land before the first SSE event). Both, because
+  there is no single chokepoint any more, so a third transport path must call it too, and
+  a streamed `ask` is as much a call as any other. The notice therefore reaches the caller
+  whatever the verb, the method or the status (the headers ride error responses too, and a
+  429 retry re-enters the same call). It raises a public `EndOfLifeWarning`,
+  a **`UserWarning`** subclass: shown by default where a `DeprecationWarning` would be
+  hidden, and still silenceable on its own class. Deduped in a **module-level** set keyed
+  on `METHOD /path` with ids collapsed to `{id}`: module-level rather than per client so a
+  caller that builds a client per request isn't nagged, id-collapsed so a loop over files
+  warns once. An absent or unparseable `Sunset` is silent, and nothing here can raise: the
+  notice must never break the call it rides on. The trigger is the **date**, not the
+  `Deprecation` flag, there is nothing actionable to tell a developer without one.
 - **URLs**: `base_url = https://api.lighton.ai` (no version), paths carry the full `/api/v3/...`. Keep the version in the path, NOT base_url, a leading-slash path against a base with a path segment triggers httpx's RFC-3986 join replacement.
 - `transport=` injection exists so tests use `httpx.MockTransport` with no network.
 
