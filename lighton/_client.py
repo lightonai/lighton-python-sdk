@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from lighton import exceptions as exc
+from lighton._deprecation import warn_on_end_of_life
 from lighton.types import LightOnConfiguration
 from lighton.verbs import AskMixin, ExtractMixin, ParseMixin, SearchMixin
 
@@ -99,8 +100,8 @@ class LightOn(AskMixin, SearchMixin, ParseMixin, ExtractMixin):
 
         Paces requests under the configured per-minute cap and, on HTTP 429, waits
         the Retry-After cooldown (or exponential backoff) and retries up to
-        `rate_limit_retries` times. All callers route through here, so both the cap
-        and the cooldown apply to every endpoint uniformly.
+        `rate_limit_retries` times. All callers route through here, so the cap, the
+        cooldown and the end-of-life warning apply to every endpoint uniformly.
 
         Args:
             method: HTTP method.
@@ -118,6 +119,7 @@ class LightOn(AskMixin, SearchMixin, ParseMixin, ExtractMixin):
                 response = self._http.request(method, path, **kwargs)
             except httpx.TransportError as e:
                 raise exc.LightOnConnectionError(str(e)) from e
+            warn_on_end_of_life(response)
             if response.is_success:
                 if raw:
                     return response.content
@@ -168,6 +170,7 @@ class LightOn(AskMixin, SearchMixin, ParseMixin, ExtractMixin):
                 self._gate.acquire()
             try:
                 with self._http.stream(method, path, **kwargs) as response:
+                    warn_on_end_of_life(response)  # headers are in before the body
                     if response.is_success:
                         yield from response.iter_lines()
                         return

@@ -1,6 +1,7 @@
 from importlib.metadata import version
 
 from lighton._client import LightOn
+from lighton._deprecation import EndOfLifeWarning
 from lighton.apikey import ApiKey, ApiKeyScope
 from lighton.batch import BatchIngest, BatchIngestJob, BatchProgress, FailedIngest
 from lighton.content_type import (
@@ -74,6 +75,7 @@ __all__ = [
     "ContentTypeResult",
     "DoneEvent",
     "DownloadPurpose",
+    "EndOfLifeWarning",
     "ExecMode",
     "ExternalMetadata",
     "ExtractJob",
