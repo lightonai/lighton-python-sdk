@@ -147,9 +147,10 @@ class ContentType(BaseModel):
             query: The natural-language question (max 2000 chars).
             mode: How to infer, see `ScopeMode`. Omitted, it is `strict` without a
                 `model` and `advanced` with one.
-            model: Technical name of the LLM that infers the filters. Required by
-                `moderate` and `advanced`, refused by `strict`. On `ask`, note this
-                is a different model from its answer-generation `model`.
+            model: Technical name of the LLM that infers the filters, from
+                `client.list_generation_models()`. Required by `moderate` and
+                `advanced`, refused by `strict`. On `ask`, note this is a different
+                model from its answer-generation `model`.
 
         Returns:
             The inferred filters. Feed the result to `ask`/`search` as `scope=`, or

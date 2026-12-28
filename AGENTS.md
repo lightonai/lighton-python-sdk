@@ -108,6 +108,12 @@ a field whose full domain is known, `workspace_type`/`document_upload_method` st
   `{path: [Attribute]}` **map**, where a live node carries its own flat list. It
   lives in `content_type.py` next to `Attribute`/`Facet` (the local precedent for
   taxonomy-adjacent data models) rather than under `types/`.
+- **`list_generation_models()`** (GET `/ask/models`) returns the generated
+  `EndpointModel` list and lives on `AskMixin`: it is `ask`'s own sub-resource, not
+  worth a module. The name is endpoint-neutral on purpose, `ContentType.scope(model=)`
+  takes the same names, and an `endpoint="ask"` argument can be added without breaking
+  callers if another endpoint gets a list. Today none does (`extract` has neither a
+  model list nor a `model` option), so there is no one-value parameter.
 - **Streaming `ask`.** `stream=True` returns `Iterator[AskEvent]` via two more
   `@overload`s keyed on `Literal[True/False]` (same trick as `ExecMode`), so callers
   get `AskResponse` or the iterator, never the union. It **composes with `schema`**:

@@ -149,7 +149,7 @@ snippets below assume a `client` opened with `with LightOn() as client:`.
 Retrieval-augmented generation: retrieves the most relevant chunks and has an LLM
 answer your question grounded in them, returning the answer **plus the sources it
 used**. Reach for it when you want a direct answer over a corpus. Choose the answering
-model with `model=` (any LLM registered on your account).
+model with `model=`, or leave it out for your organization's default.
 
 ```python
 resp = client.ask(
@@ -161,6 +161,15 @@ resp = client.ask(
 print(resp.answer)
 for r in resp.results:          # the chunks used as grounding
     print(r.source.filename, r.score)
+```
+
+`list_generation_models()` returns the models you can name there, and on
+[`ContentType.scope()`](#resolving-the-scope-from-a-question). Pass the
+`technical_name`:
+
+```python
+for m in client.list_generation_models():
+    print(m.technical_name, m.description, "(default)" if m.is_default else "")
 ```
 
 Pass `schema=` to constrain the answer to **structured output**, same inputs as

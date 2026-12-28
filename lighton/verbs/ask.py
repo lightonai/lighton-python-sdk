@@ -12,7 +12,7 @@ from lighton.content_type import ContentTypeRef, FacetScope, resolve_scope
 from lighton.enums import RelevanceScoring
 from lighton.exceptions import StreamError
 from lighton.tag import resolve_ids
-from lighton.types.api import AskResponse
+from lighton.types.api import AskResponse, EndpointModel
 from lighton.types.events import AskEvent, DoneEvent, SourcesEvent, TokenEvent
 from lighton.utils import _compact, _ids, as_json_schema
 from lighton.verbs._base import _VerbClient
@@ -152,7 +152,8 @@ class AskMixin(_VerbClient):
                 grid of the page (origin top-left), to highlight the source. Only
                 documents ingested with grounding have them: `.blocks` is None on
                 any other result, vision-mode ones included.
-            model: LLM for answer generation; platform default if omitted.
+            model: LLM for answer generation, a `technical_name` from
+                `list_generation_models()`; platform default if omitted.
             schema: Constrain the answer to structured output, a pydantic model
                 class or a JSON-Schema dict (same inputs as `extract`, sent as
                 the API's `response_format`; must describe an object). The answer
@@ -199,6 +200,23 @@ class AskMixin(_VerbClient):
         return AskResponse.model_validate(
             self._request("POST", "/api/v3/ask", json=body)
         )
+
+    def list_generation_models(self) -> list[EndpointModel]:
+        """GET /api/v3/ask/models, list the LLMs you can name as `model=`.
+
+        The same names work on `ask` and on `ContentType.scope()`.
+
+        Returns:
+            The models in the order your deployment presents them. Pass a model's
+            `technical_name` as `model=`; `is_default` marks the one that answers
+            when `ask` is given none.
+        """
+        # ponytail: no `endpoint=` argument, only /ask has a model list. Add it,
+        # defaulting to "ask", if another endpoint gets one.
+        return [
+            EndpointModel.model_validate(m)
+            for m in self._request("GET", "/api/v3/ask/models")
+        ]
 
     def _ask_stream(self, body: dict[str, Any]) -> Generator[AskEvent, None, None]:
         """Yield typed events off the SSE stream, raising on an `error` event."""

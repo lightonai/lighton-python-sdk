@@ -677,6 +677,18 @@ def search(c: Ctx) -> None:
 
 
 @step
+def generation_models(c: Ctx) -> None:
+    """list_generation_models: non-empty, unique names, one default."""
+    models = c.client.list_generation_models()
+    names = [m.technical_name for m in models]
+    assert names, "no generation model is offered"
+    assert len(names) == len(set(names)), f"duplicate technical names: {names}"
+    defaults = [m.technical_name for m in models if m.is_default]
+    assert len(defaults) == 1, f"expected exactly one default, got {defaults}"
+    _say(f"{len(names)} model(s): {', '.join(names)} (default {defaults[0]})")
+
+
+@step
 def ask(c: Ctx) -> None:
     """grounded answer over the workspace → structured answer via schema=."""
     query = c.ask_query or f"What does the document say about {_topic(c)}?"
