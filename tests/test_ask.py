@@ -311,6 +311,25 @@ def test_sse_parser_edge_cases(wire, expected):
     assert list(_sse(iter(wire))) == expected
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_ask_sends_include_blocks_in_both_modes(stream):
+    seen = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(req.content)
+        if stream:
+            return httpx.Response(200, content=SSE)
+        return httpx.Response(200, json={"answer": "a", "results": []})
+
+    client = make_client(handler)
+    if stream:
+        list(client.ask("q", include_blocks=True, stream=True))
+    else:
+        client.ask("q", include_blocks=True)
+    assert seen["body"].pop("stream", False) is stream
+    assert seen["body"] == {"query": "q", "include_blocks": True}
+
+
 # --- scope= ----------------------------------------------------------------
 
 SCOPE_BODY = {

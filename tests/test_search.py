@@ -87,6 +87,55 @@ def test_search_facet_filters():
     }
 
 
+def test_search_include_blocks():
+    """`.blocks` is typed on a grounded result, None where the wire omits the key."""
+    result = {
+        "chunk_id": "de58d140-2e1f-4295-82dc-d70ec699f7e3",
+        "content": "ctx",
+        "score": 0.29,
+        "scores": {
+            "text": 0.2,
+            "vision": None,
+            "keyword": 0.2,
+            "multivector": None,
+            "relevance": 0.29,
+        },
+        "source": {
+            "file_id": 1,
+            "filename": "a.pdf",
+            "title": "a",
+            "mime_type": "pdf",
+            "size_bytes": 1,
+            "page_start": 4,
+            "page_end": 4,
+            "total_pages": 6,
+            "tags": [],
+            "content_types": [],
+            "external_metadata": None,
+        },
+        "workspace": None,
+    }
+    block = {
+        "type": "table",
+        "top_left_x": 10,
+        "top_left_y": 20,
+        "bottom_right_x": 900,
+        "bottom_right_y": 400,
+        "page_number": 4,
+    }
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert json.loads(req.content) == {"query": "q", "include_blocks": True}
+        return httpx.Response(
+            200, json={"results": [{**result, "blocks": [block]}, result]}
+        )
+
+    grounded, plain = make_client(handler).search("q", include_blocks=True).results
+    assert grounded.blocks is not None
+    assert (grounded.blocks[0].type, grounded.blocks[0].page_number) == ("table", 4)
+    assert plain.blocks is None
+
+
 # --- scope= ----------------------------------------------------------------
 
 

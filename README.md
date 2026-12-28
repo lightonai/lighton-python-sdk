@@ -262,6 +262,18 @@ question](#resolving-the-scope-from-a-question):
 resp = client.search("termination clause", scope=True)
 ```
 
+Pass `include_blocks=True` (also on `ask`) to show *where* on the page a result comes
+from: `r.blocks` holds the layout blocks its chunk was cut from, each with a `type`, a
+`page_number` and a box on the same 0-1000 grid as [`parse`](#parse-document--markdown).
+Only documents ingested with grounding have them, `r.blocks` is `None` on any other:
+
+```python
+resp = client.search("termination clause", include_blocks=True)
+for r in resp.results:
+    for b in r.blocks or []:
+        print(b.page_number, b.type, (b.top_left_x, b.top_left_y, b.bottom_right_x, b.bottom_right_y))
+```
+
 `relevance_scoring` tunes the scoring step (applies to `ask` too):
 
 - `.scoring_and_filtering` (default): score, drop chunks below the quality threshold
