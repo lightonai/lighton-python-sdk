@@ -59,10 +59,10 @@ client.extract(schema=Letter, file=1234)       # a File object or its id
 ```
 
 - **Write good descriptions.** They are sent to the model and steer the extraction.
-- **Make a field optional** (`str | None`) when some pages won't have it. This works for
-  `str`, `int`, `float` and `bool`. The API refuses an optional list, nested model, `date`
-  or `Literal`, so keep those required.
-- Nested models and lists work.
+- **Make a field optional** (`X | None`) when some pages won't have it.
+- Nested models, lists, dates and `Literal` choices work. The API refuses a choice between
+  types, such as `Person | list[str]`.
+- A schema can have up to 10 fields in total, counting those of nested models.
 
 A JSON Schema dict works too. It is checked before the request goes out, and a malformed
 one raises `jsonschema.SchemaError`:

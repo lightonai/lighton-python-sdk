@@ -74,24 +74,35 @@ def _inline_refs(node: Any, defs: dict[str, Any]) -> Any:
 
 
 def _collapse_nullable(node: Any) -> Any:
-    """Rewrite ``anyOf: [{type: X}, {type: null}]`` as ``type: [X, "null"]``.
+    """Fold a nullable ``anyOf`` into one schema whose `type` includes ``"null"``.
 
-    Matches the shape vLLM examples use. Only collapses when every branch is a
-    bare ``{"type": ...}``, a branch carrying `format`/`enum`/etc. can't fold
-    into a type array, so it's left as `anyOf`.
+    `extract` rejects any `anyOf`, which is how pydantic spells ``X | None``. Two
+    shapes have an exact equivalent without it: one typed branch plus null (a list,
+    a sub-model, a date, a Literal...), and any number of bare ``{"type": ...}``
+    branches. A union of richer types has none, so it's left for the API to refuse.
     """
-    if isinstance(node, dict):
-        branches = node.get("anyOf")
-        if isinstance(branches, list) and all(
-            isinstance(b, dict) and set(b) == {"type"} for b in branches
-        ):
-            types = [b["type"] for b in branches]
-            rest = {k: _collapse_nullable(v) for k, v in node.items() if k != "anyOf"}
-            return {**rest, "type": types}
-        return {k: _collapse_nullable(v) for k, v in node.items()}
     if isinstance(node, list):
         return [_collapse_nullable(x) for x in node]
-    return node
+    if not isinstance(node, dict):
+        return node
+    out = {k: _collapse_nullable(v) for k, v in node.items()}
+    branches = out.get("anyOf")
+    if not isinstance(branches, list):
+        return out
+    rest = {k: v for k, v in out.items() if k != "anyOf"}
+    if all(isinstance(b, dict) and set(b) == {"type"} for b in branches):
+        return {**rest, "type": [b["type"] for b in branches]}
+    typed = [b for b in branches if isinstance(b, dict) and b != {"type": "null"}]
+    nullable = len(branches) == 2 and {"type": "null"} in branches and len(typed) == 1
+    if nullable and isinstance(typed[0].get("type"), str):
+        folded = {**typed[0], "type": [typed[0]["type"], "null"]}
+        # Unlike `items` or `format`, these two apply to null as well.
+        if "const" in folded:
+            folded["enum"] = [folded.pop("const")]
+        if "enum" in folded:
+            folded["enum"] = [*folded["enum"], None]
+        return {**folded, **rest}  # the field's own description wins, as for a $ref
+    return out
 
 
 def validate_response_format_json(schema: dict[str, Any]) -> dict[str, Any]:
@@ -116,7 +127,7 @@ def validate_response_format_json(schema: dict[str, Any]) -> dict[str, Any]:
 def normalize_response_format_json(schema: dict[str, Any]) -> dict[str, Any]:
     """Normalize a JSON Schema into the self-contained shape vLLM wants.
 
-    `$defs`/`$ref` inlined, nullable `anyOf` collapsed to `type: [X, "null"]`,
+    `$defs`/`$ref` inlined, nullable `anyOf` folded into `type: [X, "null"]`,
     draft-2020-12 `$schema` marker added (an existing one is kept). The endpoint
     rejects `$ref`, so every schema goes through here, whether it came from a
     pydantic model or was passed in as a dict.
