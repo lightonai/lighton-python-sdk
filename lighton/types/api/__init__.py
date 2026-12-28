@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from pydantic import AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 from enum import Enum, StrEnum
 from uuid import UUID
@@ -479,89 +479,16 @@ class ExtractUsage(BaseModel):
     pages_processed: Annotated[int | None, Field(title="Pages Processed")] = None
 
 
-class Query(RootModel[str]):
-    root: Annotated[
-        str,
-        Field(
-            description="Search query. Omit to get the full schema context for system prompts.",
-            max_length=2000,
-            title="Query",
-        ),
-    ] = None
-
-
-class Model(RootModel[str]):
-    root: Annotated[
-        str,
-        Field(
-            description="Model technical name for LLM completion. When provided, the API calls the model with the prompt_context and returns a scope_completion with the parsed and normalized result. Omit to return prompt_context only.",
-            max_length=256,
-            title="Model",
-        ),
-    ] = None
-
-
-class RelevanceScoringEnum1(StrEnum):
+class FailureCodeEnum(StrEnum):
     """
-    Controls the relevance scoring step. Omit (default) to retrieve and score content types by query relevance. "none": Skip retrieval scoring and return all content types (score=0). Useful with model for LLM completion over the full catalog. When 'none', max_results and threshold are ignored.
+    * `credentials_rejected` - credentials_rejected
+    * `share_not_found` - share_not_found
+    * `path_not_found` - path_not_found
     """
 
-    none = "none"
-
-
-class RelevanceScoring(RootModel[RelevanceScoringEnum1 | None]):
-    root: Annotated[
-        RelevanceScoringEnum1 | None,
-        Field(
-            description="Controls the relevance scoring step. Omit (default) to retrieve and score content types by query relevance. \"none\": Skip retrieval scoring and return all content types (score=0). Useful with model for LLM completion over the full catalog. When 'none', max_results and threshold are ignored.",
-            title="Relevance Scoring",
-        ),
-    ] = None
-
-
-class FacetScopeRequest(BaseModel):
-    """
-    Request body for POST /api/v3/content-types/scope.
-    """
-
-    query: Annotated[
-        Query | None,
-        Field(
-            description="Search query. Omit to get the full schema context for system prompts.",
-            title="Query",
-        ),
-    ] = None
-    max_results: Annotated[
-        int | None,
-        Field(
-            description="Max content types to return.",
-            ge=1,
-            le=100,
-            title="Max Results",
-        ),
-    ] = 20
-    threshold: Annotated[
-        float | None,
-        Field(
-            description="[Beta] Score threshold for has_signal. Set to 0 to disable.",
-            ge=0.0,
-            title="Threshold",
-        ),
-    ] = 1.8
-    model: Annotated[
-        Model | None,
-        Field(
-            description="Model technical name for LLM completion. When provided, the API calls the model with the prompt_context and returns a scope_completion with the parsed and normalized result. Omit to return prompt_context only.",
-            title="Model",
-        ),
-    ] = None
-    relevance_scoring: Annotated[
-        RelevanceScoring | None,
-        Field(
-            description="Controls the relevance scoring step. Omit (default) to retrieve and score content types by query relevance. \"none\": Skip retrieval scoring and return all content types (score=0). Useful with model for LLM completion over the full catalog. When 'none', max_results and threshold are ignored.",
-            title="Relevance Scoring",
-        ),
-    ] = None
+    credentials_rejected = "credentials_rejected"
+    share_not_found = "share_not_found"
+    path_not_found = "path_not_found"
 
 
 class Id(RootModel[int]):
@@ -649,6 +576,34 @@ class FileTaggingAddRequest(BaseModel):
     ]
 
 
+class ImportCreateRequest(BaseModel):
+    """
+    Add a source to a synced workspace, on the datasource it already syncs from.
+    """
+
+    workspace_id: Annotated[
+        int,
+        Field(
+            description="The synced workspace to add the source to.",
+            title="Workspace Id",
+        ),
+    ]
+    datasource_id: Annotated[
+        int,
+        Field(
+            description="The datasource the workspace syncs from.",
+            title="Datasource Id",
+        ),
+    ]
+    filter_criteria: Annotated[
+        dict[str, Any],
+        Field(
+            description="What to sync, as for the workspace's first source. SharePoint: `folder_path`, `recursive`.",
+            title="Filter Criteria",
+        ),
+    ]
+
+
 class JobProgress(BaseModel):
     """
     Live progress of a long-running async job while it is in flight.
@@ -709,6 +664,20 @@ class ModeEnum(StrEnum):
 
     text = "text"
     vision = "vision"
+
+
+class ModelTypeEnum(StrEnum):
+    """
+    * `Large Language Model` - Large Language Model
+    * `Embedding Model` - Embedding Model
+    * `Vision Language Model` - Vision Language Model
+    * `Multi-Vector Model` - Multi-Vector Model
+    """
+
+    Large_Language_Model = "Large Language Model"
+    Embedding_Model = "Embedding Model"
+    Vision_Language_Model = "Vision Language Model"
+    Multi_Vector_Model = "Multi-Vector Model"
 
 
 class NullEnum(RootModel[None]):
@@ -966,6 +935,8 @@ class Type(StrEnum):
     webscrapper = "webscrapper"
     smb = "smb"
     mail_exchange = "mail_exchange"
+    mail_gmail = "mail_gmail"
+    mail_imap = "mail_imap"
 
 
 class PatchedStandardWorkspaceDatasourceOperateV3Request(BaseModel):
@@ -1014,16 +985,84 @@ class RootContentTypeEntry(BaseModel):
     count: int
 
 
-class ScopeCompletion(BaseModel):
+class ScopeFacetFilters(BaseModel):
     """
-    Parsed and normalized LLM scope inference result.
+    The facet filters, named and shaped as /search and /files take them.
     """
 
-    content_type: Annotated[str | None, Field(title="Content Type")] = None
-    attribute: Annotated[list[str] | None, Field(title="Attribute")] = []
-    raw_output: Annotated[str | None, Field(title="Raw Output")] = ""
-    normalized: Annotated[bool | None, Field(title="Normalized")] = False
-    warnings: Annotated[list[str] | None, Field(title="Warnings")] = []
+    content_type: Annotated[
+        list[str],
+        Field(
+            description="Content type paths to filter on (`content_type` of /search, /files): one, or none.",
+            title="Content Type",
+        ),
+    ]
+    attribute: Annotated[
+        list[str],
+        Field(
+            description='Attribute filters in the search syntax ("name:value", OR as "a|b"), ANDed.',
+            title="Attribute",
+        ),
+    ]
+
+
+class ScopeFilters(BaseModel):
+    """
+    The filters the query implies, by what they scope on.
+    """
+
+    facets: ScopeFacetFilters
+
+
+class ScopeModeAdvanced(BaseModel):
+    """
+    A model picks among every value your documents hold: the widest coverage.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[Literal["advanced"], Field(title="Name")]
+    model: Annotated[
+        str,
+        Field(
+            description="Technical name of a model your company is offered, as in Ask.",
+            max_length=256,
+            min_length=1,
+            title="Model",
+        ),
+    ]
+
+
+class ScopeModeModerate(BaseModel):
+    """
+    [Beta] A model picks the filters: more coverage than strict, one model call.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[Literal["moderate"], Field(title="Name")]
+    model: Annotated[
+        str,
+        Field(
+            description="Technical name of a model your company is offered, as in Ask.",
+            max_length=256,
+            min_length=1,
+            title="Model",
+        ),
+    ]
+
+
+class ScopeModeStrict(BaseModel):
+    """
+    [Beta] Precise and fast, with no model call.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[Literal["strict"], Field(title="Name")]
 
 
 class ScopeTypeEnum(StrEnum):
@@ -1036,35 +1075,56 @@ class ScopeTypeEnum(StrEnum):
     global_ = "global"
 
 
-class ScoredContentType(BaseModel):
-    path: Annotated[str, Field(title="Path")]
-    label: Annotated[str, Field(title="Label")]
-    root: Annotated[str, Field(title="Root")]
-    score: Annotated[float, Field(title="Score")]
-    chunk_count: Annotated[int, Field(title="Chunk Count")]
-    doc_count: Annotated[int, Field(title="Doc Count")]
-    attributes: Annotated[list[dict[str, Any]] | None, Field(title="Attributes")] = None
+class ScopeWarnings(BaseModel):
+    """
+    What was dropped or rewritten, by what it scoped on.
+    """
 
-
-class SearchBbox(BaseModel):
-    page_number: Annotated[
-        int, Field(description="1-indexed page the rectangle sits on.")
-    ]
-    x: Annotated[float, Field(description="Left edge in PDF points, top-left origin.")]
-    y: Annotated[
-        float,
+    facets: Annotated[
+        list[str],
         Field(
-            description="Top edge in PDF points, top-left origin (y extends downward)."
+            description="What was dropped or rewritten, and why no filter was proposed when the catalog cannot answer.",
+            title="Facets",
         ),
     ]
-    width: Annotated[float, Field(description="Width in PDF points.")]
-    height: Annotated[float, Field(description="Height in PDF points.")]
-    unit: Annotated[
-        str, Field(description='Coordinate unit. Always "pdf_point" in v1.')
+
+
+class SearchBlock(BaseModel):
+    """
+    A block of the chunk's layout: a page block's type and box, with its page and without its content.
+    """
+
+    type: Annotated[
+        str,
+        Field(
+            description="Block type: `title`, `section`, `text`, `list`, `caption`, `footnote`, `aside_text`, `header`, `footer`, `page_number`, `table`, `chart`, `formula`, `code` or `image`. Other types may be added; handle an unknown one like `text`."
+        ),
     ]
-    origin: Annotated[
-        str, Field(description='Coordinate origin. Always "top_left" in v1.')
+    top_left_x: Annotated[
+        int,
+        Field(
+            description="Left edge of the box, in thousandths of the page width (0–1000)."
+        ),
     ]
+    top_left_y: Annotated[
+        int,
+        Field(
+            description="Top edge of the box, in thousandths of the page height (0–1000)."
+        ),
+    ]
+    bottom_right_x: Annotated[
+        int,
+        Field(
+            description="Right edge of the box, in thousandths of the page width (0–1000)."
+        ),
+    ]
+    bottom_right_y: Annotated[
+        int,
+        Field(
+            description="Bottom edge of the box, in thousandths of the page height (0–1000)."
+        ),
+    ]
+    page_number: Annotated[int, Field(description="1-indexed page the block sits on.")]
 
 
 class SearchExternalMetadata(BaseModel):
@@ -1172,10 +1232,10 @@ class SearchRequest(BaseModel):
         bool | None,
         Field(description="Append a base64-encoded page image to each result."),
     ] = False
-    include_bboxes: Annotated[
+    include_blocks: Annotated[
         bool | None,
         Field(
-            description="Append merged bounding boxes (in PDF points, top-left origin) to each result so callers can overlay chunk highlights on PDF pages. PDF documents in text mode only — non-PDF and vision-mode results always return an empty list. Omitted from the response entirely when false."
+            description="(since 3.18.0) Append to each result the layout blocks its chunk was cut from, so callers can highlight the part of the page it came from. Each block has its page number, type and box on the 0–1000 grid of the page; the result's `content` holds the text. Only for documents ingested with grounding: other results, vision-mode ones included, carry no `blocks` key."
         ),
     ] = False
 
@@ -1238,6 +1298,16 @@ class SearchWorkspace(BaseModel):
     name: Annotated[str, Field(description="Workspace name.")]
 
 
+class SourceEnum(StrEnum):
+    """
+    * `managed` - managed
+    * `custom` - custom
+    """
+
+    managed = "managed"
+    custom = "custom"
+
+
 class StandardWorkspaceCreateV3Request(BaseModel):
     """
     V3 Request serializer for creating a workspace in the user's company.
@@ -1254,6 +1324,8 @@ class StandardWorkspaceDatasourceV3RequestTypeEnum(StrEnum):
     webscrapper = "webscrapper"
     smb = "smb"
     mail_exchange = "mail_exchange"
+    mail_gmail = "mail_gmail"
+    mail_imap = "mail_imap"
 
 
 class StatusVisionEnum(StrEnum):
@@ -1401,6 +1473,63 @@ class WalkRefusal(BaseModel):
 class WorkspaceDatasourceBrowseV3RequestTypeEnum(StrEnum):
     googledrive = "googledrive"
     sharepoint = "sharepoint"
+
+
+class WorkspaceDatasourceTypeEnum(StrEnum):
+    """
+    * `servicenow` - servicenow
+    * `googledrive` - googledrive
+    * `sharepoint` - sharepoint
+    * `webscrapper` - webscrapper
+    * `smb` - smb
+    """
+
+    servicenow = "servicenow"
+    googledrive = "googledrive"
+    sharepoint = "sharepoint"
+    webscrapper = "webscrapper"
+    smb = "smb"
+
+
+class WorkspaceImportV3(BaseModel):
+    """
+    One source a workspace syncs from. Expects `datasource__datasource_type` loaded.
+    """
+
+    id: int
+    workspace_id: int
+    datasource_id: int
+    datasource_type: Annotated[
+        str,
+        Field(
+            description="(since 3.18.0) The datasource's provider type, which decides the keys of `filter_criteria`. The same for every source of one workspace."
+        ),
+    ]
+    source_name: Annotated[
+        str,
+        Field(
+            description="(since 3.18.0) Human-readable name of what this source syncs (folder, knowledge base, URL)."
+        ),
+    ]
+    filter_criteria: Annotated[
+        Any,
+        Field(
+            description="(since 3.18.0) What this source syncs, as sent to POST /api/v3/imports. Its keys depend on the datasource type (SharePoint: `folder_path`, `recursive`)."
+        ),
+    ]
+    last_status: Annotated[
+        str, Field(description="(since 3.18.0) Status of this source's latest sync.")
+    ]
+    next_import_date: Annotated[
+        AwareDatetime | None,
+        Field(description="(since 3.18.0) When this source syncs next."),
+    ]
+    first_synced_at: Annotated[
+        AwareDatetime | None,
+        Field(
+            description="(since 3.18.0) When this source's first sync started, null until one has."
+        ),
+    ]
 
 
 class WorkspaceInFileResponseSerializerV3(BaseModel):
@@ -1561,6 +1690,12 @@ class WorkspaceUserPermissions(BaseModel):
         bool,
         Field(description="Whether the caller may update the name and description."),
     ]
+    can_connect_datasource: Annotated[
+        bool,
+        Field(
+            description="(since 3.18.0) Whether the caller may synchronize this workspace with an external source, through PATCH /api/v3/workspaces/{id}. True only for the owner of a workspace that is still manual, holds no file and syncs from nothing: the choice is made once, on an empty workspace."
+        ),
+    ]
     can_edit_datasource: Annotated[
         bool,
         Field(
@@ -1570,7 +1705,13 @@ class WorkspaceUserPermissions(BaseModel):
     can_operate_datasource: Annotated[
         bool,
         Field(
-            description="(since 3.16.0) Whether the caller may replace this datasource's credentials, or pause and resume its syncing, through PATCH /api/v3/workspaces/{id}/datasource. Unlike can_edit_datasource this stays true once a sync has succeeded: the lock covers what a workspace syncs, not how it signs in."
+            description="(since 3.18.0) Whether the caller may replace this datasource's credentials, or pause and resume its syncing, through PATCH /api/v3/workspaces/{id}/datasource. Unlike can_edit_datasource this stays true once a sync has succeeded: the lock covers what a workspace syncs, not how it signs in."
+        ),
+    ]
+    can_add_import: Annotated[
+        bool,
+        Field(
+            description="Whether the caller may add a source to this synced workspace through POST /api/v3/imports. False for a manual workspace and for a type that syncs from one source only."
         ),
     ]
     can_delete_workspace: Annotated[
@@ -1627,20 +1768,92 @@ class FieldChunkScoresSchema(BaseModel):
     ]
 
 
-class FieldDatasourceConversionRequestTypeEnum(StrEnum):
+class FieldDatasourceCopyRequest(BaseModel):
     """
-    * `servicenow` - servicenow
-    * `googledrive` - googledrive
-    * `sharepoint` - sharepoint
-    * `webscrapper` - webscrapper
-    * `smb` - smb
+    Datasource conversion onto a new datasource built from another one's stored credentials.
     """
 
-    servicenow = "servicenow"
-    googledrive = "googledrive"
-    sharepoint = "sharepoint"
-    webscrapper = "webscrapper"
-    smb = "smb"
+    type: Annotated[
+        WorkspaceDatasourceTypeEnum,
+        Field(
+            description="Datasource provider.\n\n* `servicenow` - servicenow\n* `googledrive` - googledrive\n* `sharepoint` - sharepoint\n* `webscrapper` - webscrapper\n* `smb` - smb"
+        ),
+    ]
+    filter_criteria: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description="Provider filter criteria. googledrive: folder_id (required), recursive (opt). sharepoint: folder_path (required), recursive (opt). servicenow: doc_type (required, e.g. 'knowledge'). webscrapper: start_url (required). smb: share_name (required), path (opt), recursive (opt)."
+        ),
+    ] = None
+    copy_credentials_from: Annotated[
+        int,
+        Field(
+            description="(since 3.18.0) The datasource whose stored credentials the new one is built from, one listed by `GET /api/v3/workspaces/datasources?usage=copy`. The new datasource has its own lifecycle and never enforces document-level permissions, whatever the source does — so it is refused onto a sharepoint site a datasource that does enforce them already reads."
+        ),
+    ]
+    name: Annotated[str, Field(description="Display name for the new datasource.")]
+    credentials: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description="Only what the copy does not take from its source. sharepoint: site_name (required) — one app registration serves many sites, and the site is always resolved from its name, never sent as an id. The site must already be synced by a datasource you may lend. Every other provider copies its whole credential set: send nothing."
+        ),
+    ] = None
+
+
+class FieldDatasourceCredentialsRequest(BaseModel):
+    """
+    Datasource conversion onto a new datasource, configured by its credentials.
+    """
+
+    type: Annotated[
+        WorkspaceDatasourceTypeEnum,
+        Field(
+            description="Datasource provider.\n\n* `servicenow` - servicenow\n* `googledrive` - googledrive\n* `sharepoint` - sharepoint\n* `webscrapper` - webscrapper\n* `smb` - smb"
+        ),
+    ]
+    filter_criteria: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description="Provider filter criteria. googledrive: folder_id (required), recursive (opt). sharepoint: folder_path (required), recursive (opt). servicenow: doc_type (required, e.g. 'knowledge'). webscrapper: start_url (required). smb: share_name (required), path (opt), recursive (opt)."
+        ),
+    ] = None
+    name: Annotated[str, Field(description="Display name for the datasource.")]
+    credentials: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description="Provider credentials. googledrive: service_account_file (JSON string). sharepoint: client_id, client_secret, tenant_id, site_id (opt), site_name (opt), instance_url (opt). servicenow: instance_url, username, password. webscrapper: none required. smb: instance_url (smb://host[:port]), username, password."
+        ),
+    ] = None
+
+
+class FieldDatasourceReuseRequest(BaseModel):
+    """
+    Datasource conversion onto an existing datasource, with its stored credentials.
+    """
+
+    type: Annotated[
+        WorkspaceDatasourceTypeEnum,
+        Field(
+            description="Datasource provider.\n\n* `servicenow` - servicenow\n* `googledrive` - googledrive\n* `sharepoint` - sharepoint\n* `webscrapper` - webscrapper\n* `smb` - smb"
+        ),
+    ]
+    filter_criteria: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description="Provider filter criteria. googledrive: folder_id (required), recursive (opt). sharepoint: folder_path (required), recursive (opt). servicenow: doc_type (required, e.g. 'knowledge'). webscrapper: start_url (required). smb: share_name (required), path (opt), recursive (opt)."
+        ),
+    ] = None
+    id: Annotated[
+        int,
+        Field(
+            description="The datasource to reuse, one listed by `GET /api/v3/workspaces/datasources`."
+        ),
+    ]
+
+
+class FieldReusableDatasourceWorkspace(BaseModel):
+    id: int
+    name: str
 
 
 class Mode(StrEnum):
@@ -1770,10 +1983,16 @@ class AskRequest(BaseModel):
         bool | None,
         Field(description="When true, response is streamed as Server-Sent Events."),
     ] = False
+    include_blocks: Annotated[
+        bool | None,
+        Field(
+            description="(since 3.18.0) Append to each result the layout blocks its chunk was cut from, so callers can highlight the part of the page it came from. Each block has its page number, type and box on the 0–1000 grid of the page; the result's `content` holds the text. Only for documents ingested with grounding: other results, vision-mode ones included, carry no `blocks` key."
+        ),
+    ] = False
     model: Annotated[
         str | None,
         Field(
-            description="LLM used for answer generation. Omit to use the default model configured for your organization.\nAccepted values are the technical names your deployment offers publicly, your organization's own default, and any model your organization registered itself (e.g. `custom-{company_id}-{uuid}`). Call `GET /api/v3/instance/models` for the current list — every model it returns can be named here."
+            description="LLM used for answer generation. Omit to use the default model configured for Ask.\nAccepted values are the models your deployment offers for Ask, its default, and any model your organization registered itself (e.g. `custom-{company_id}-{uuid}`). Call `GET /api/v3/ask/models` for the current list — every model it returns can be named here."
         ),
     ] = None
     response_format: Annotated[
@@ -1999,6 +2218,38 @@ class DocumentSummaryResponse(BaseModel):
     summary: Annotated[str, Field(description="Summary of the document.")]
 
 
+class EndpointModel(BaseModel):
+    technical_name: Annotated[str, Field(description="Value to pass as `model`.")]
+    name: Annotated[str, Field(description="Display name.")]
+    description: Annotated[
+        str,
+        Field(
+            description="What this model is offered for on this endpoint. Empty when none is set."
+        ),
+    ]
+    model_type: Annotated[
+        ModelTypeEnum,
+        Field(
+            description="Type of model: a Large Language Model or a Vision Language Model.\n\n* `Large Language Model` - Large Language Model\n* `Embedding Model` - Embedding Model\n* `Vision Language Model` - Vision Language Model\n* `Multi-Vector Model` - Multi-Vector Model"
+        ),
+    ]
+    litellm_model: Annotated[
+        str | None,
+        Field(
+            description="Underlying gateway routing string (e.g. `mistral/mistral-large-latest`); its provider prefix identifies who serves the model. Null when the gateway reports none."
+        ),
+    ]
+    source: Annotated[
+        SourceEnum,
+        Field(
+            description="'managed' for an instance-wide model, 'custom' for one your company registered.\n\n* `managed` - managed\n* `custom` - custom"
+        ),
+    ]
+    is_default: Annotated[
+        bool, Field(description="Whether this model answers a request that names none.")
+    ]
+
+
 class ExtractJobResponse(BaseModel):
     id: Annotated[str, Field(title="Id")]
     status: Annotated[str, Field(title="Status")]
@@ -2009,6 +2260,42 @@ class ExtractJobResponse(BaseModel):
     result: ExtractResult | None = None
     usage: ExtractUsage | None = None
     progress: JobProgress | None = None
+
+
+class FacetScopeRequest(BaseModel):
+    """
+    Request body for POST /api/v3/scope.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    query: Annotated[
+        str,
+        Field(
+            description="The search query to infer filters from.",
+            max_length=2000,
+            min_length=1,
+            title="Query",
+        ),
+    ]
+    mode: Annotated[
+        ScopeModeAdvanced | ScopeModeModerate | ScopeModeStrict | None,
+        Field(
+            description='How the filters are inferred, with the parameters of that mode only. {"name": "strict"} (default, [Beta]): precise and fast, with no model call. {"name": "moderate", "model": "..."} ([Beta]): a model picks the filters, for more coverage. {"name": "advanced", "model": "..."}: a model picks among every value your documents hold.',
+            discriminator="name",
+            title="Mode",
+        ),
+    ] = None
+
+
+class FacetScopeResponse(BaseModel):
+    """
+    Response of POST /api/v3/scope: the filters to search with.
+    """
+
+    filters: ScopeFilters
+    warnings: ScopeWarnings
 
 
 class FileFacetActionRequest(BaseModel):
@@ -2079,7 +2366,7 @@ class Page(BaseModel):
     blocks: Annotated[
         list[PageBlock] | None,
         Field(
-            description="(since 3.16.0) The page's layout: its blocks in reading order, each with a type, a bounding box and its content. Present only when grounding was requested. Empty for a blank page, and for a page the model returned without its layout, whose text is still in `markdown`."
+            description="(since 3.18.0) The page's layout: its blocks in reading order, each with a type, a bounding box and its content. Present only for a grounded page: on /parse when grounding was requested, on /files when the page was grounded at ingestion. Empty for a blank page, and for a page the model returned without its layout, whose text is still in `markdown`. Boxes are on the page the model read: for Office, HTML and image files, the PDF the platform renders (`/v3/preview`)."
         ),
     ] = None
 
@@ -2146,11 +2433,40 @@ class RelevantChunkScoredV3(BaseModel):
     scores: FieldChunkScoresSchema
 
 
-class RootGroup(BaseModel):
-    root: Annotated[str, Field(title="Root")]
-    root_label: Annotated[str, Field(title="Root Label")]
-    max_score: Annotated[float, Field(title="Max Score")]
-    content_types: Annotated[list[ScoredContentType], Field(title="Content Types")]
+class ReusableDatasourceItem(BaseModel):
+    """
+    One datasource the caller may lend. Never carries a credential.
+    """
+
+    id: Annotated[
+        int,
+        Field(
+            description="Datasource ID — send it as `datasource.id` to reuse this datasource."
+        ),
+    ]
+    name: Annotated[str, Field(description="Datasource display name.")]
+    type: Annotated[
+        WorkspaceDatasourceTypeEnum,
+        Field(
+            description="Datasource provider.\n\n* `servicenow` - servicenow\n* `googledrive` - googledrive\n* `sharepoint` - sharepoint\n* `webscrapper` - webscrapper\n* `smb` - smb"
+        ),
+    ]
+    shareable: Annotated[
+        bool,
+        Field(
+            description="(since 3.18.0) Whether this datasource's own row may be attached to another workspace (`datasource.id`). False for one that enforces document-level permissions — its credentials can still be copied onto a new datasource with `datasource.copy_credentials_from`."
+        ),
+    ]
+    site_name: Annotated[
+        str | None,
+        Field(
+            description="(since 3.18.0) SharePoint only: the site this datasource reads, so a client can offer it as the default for a copy. Null for every other provider. Not a credential."
+        ),
+    ]
+    workspaces: Annotated[
+        list[FieldReusableDatasourceWorkspace],
+        Field(description="The workspaces you own that sync from this datasource."),
+    ]
 
 
 class SearchDetails(BaseModel):
@@ -2239,6 +2555,20 @@ class WorkspaceDatasourceBrowseV3Request(BaseModel):
 
     type: Annotated[WorkspaceDatasourceBrowseV3RequestTypeEnum, Field(title="Type")]
     credentials: Annotated[dict[str, Any] | None, Field(title="Credentials")] = {}
+    datasource_id: Annotated[
+        int | None,
+        Field(
+            description="Browse with the stored credentials of this existing datasource instead of `credentials`.",
+            title="Datasource Id",
+        ),
+    ] = None
+    copy_credentials_from: Annotated[
+        int | None,
+        Field(
+            description="(since 3.18.0) Browse the datasource a copy of this one would read: its stored credentials, with `credentials` carrying what the copy does not take from it (a SharePoint `site_name`).",
+            title="Copy Credentials From",
+        ),
+    ] = None
     drive_id: Annotated[str | None, Field(title="Drive Id")] = None
     parent_id: Annotated[str | None, Field(title="Parent Id")] = None
 
@@ -2249,6 +2579,14 @@ class WorkspaceDatasourceBrowseV3Response(BaseModel):
     """
 
     folders: list[BrowseFolderItem]
+
+
+class WorkspaceReusableDatasourcesV3Response(BaseModel):
+    """
+    V3 Response serializer for the reusable datasource list.
+    """
+
+    datasources: list[ReusableDatasourceItem]
 
 
 class WorkspaceSync(BaseModel):
@@ -2270,11 +2608,18 @@ class WorkspaceSync(BaseModel):
     credentials_rejected: Annotated[
         bool,
         Field(
-            description="(since 3.16.0) True when the last session failed because the source refused the credentials themselves. Syncing has stopped and is not retried automatically — each attempt counts towards the account's lockout — so it resumes only once the credentials are replaced through PATCH /api/v3/workspaces/{id}/datasource."
+            description="(since 3.18.0) True when the last session failed because the source refused the credentials themselves. Syncing has stopped and is not retried automatically — each attempt counts towards the account's lockout — so it resumes only once the credentials are replaced through PATCH /api/v3/workspaces/{id}/datasource."
+        ),
+    ]
+    failure_code: Annotated[
+        FailureCodeEnum | NullEnum,
+        Field(
+            description="(since 3.18.0) Why the last session failed, when it failed for a reason the caller can act on, else null. A closed set, never a diagnostic: `credentials_rejected` repeats the field above, while `share_not_found` and `path_not_found` report that what the datasource names is not on the server — which no other field says, so a wrong share name is otherwise indistinguishable from any other failed sync.\n\n* `credentials_rejected` - credentials_rejected\n* `share_not_found` - share_not_found\n* `path_not_found` - path_not_found"
         ),
     ]
     next_import_date: AwareDatetime | None
     editable: bool
+    datasource_id: int
     name: str
     instance_url: str | None
     tenant_id: str
@@ -2283,66 +2628,54 @@ class WorkspaceSync(BaseModel):
     username: Annotated[
         str,
         Field(
-            description="(since 3.16.0) Account name (SMB, ServiceNow). Never a secret. Empty where the type has none."
+            description="(since 3.18.0) Account name (SMB, ServiceNow). Never a secret. Empty where the type has none."
         ),
     ]
     auth_protocol: Annotated[
         str,
         Field(
-            description="(since 3.16.0) SMB only: `negotiate`, `ntlm` or `kerberos`. Empty for every other type. Editing a datasource replaces its whole connection, so a client that omits this on a write downgrades a Kerberos source to `negotiate`, which falls back to NTLM. Read it here and send it back unchanged."
+            description="(since 3.18.0) SMB only: `negotiate`, `ntlm` or `kerberos`. Empty for every other type. Editing a datasource replaces its whole connection, so a client that omits this on a write downgrades a Kerberos source to `negotiate`, which falls back to NTLM. Read it here and send it back unchanged."
         ),
     ]
     kerberos_realm: Annotated[
         str,
         Field(
-            description="(since 3.16.0) SMB only: the Kerberos realm. Empty for other types."
+            description="(since 3.18.0) SMB only: the Kerberos realm. Empty for other types."
         ),
     ]
     kerberos_kdcs: Annotated[
         str,
         Field(
-            description="(since 3.16.0) SMB only: the realm's key distribution centres, comma-separated."
+            description="(since 3.18.0) SMB only: the realm's key distribution centres, comma-separated."
         ),
     ]
     connect_address: Annotated[
         str,
         Field(
-            description="(since 3.16.0) SMB only: where the connection is opened when the server name in instance_url does not resolve from our network. That name still names the Kerberos ticket."
+            description="(since 3.18.0) SMB only: where the connection is opened when the server name in instance_url does not resolve from our network. That name still names the Kerberos ticket."
         ),
     ]
     walk: Annotated[
         WorkspaceSyncWalk | None,
         Field(
-            description="(since 3.16.0) Progress of the directory walk. Present for SMB only; null otherwise."
+            description="(since 3.18.0) Progress of the directory walk. Present for SMB only; null otherwise."
         ),
     ]
     filter_criteria: Any
 
 
-class FieldDatasourceConversionRequest(BaseModel):
-    """
-    Nested serializer for documentation of the datasource conversion payload.
-    """
-
-    type: Annotated[
-        FieldDatasourceConversionRequestTypeEnum,
-        Field(
-            description="Datasource provider.\n\n* `servicenow` - servicenow\n* `googledrive` - googledrive\n* `sharepoint` - sharepoint\n* `webscrapper` - webscrapper\n* `smb` - smb"
-        ),
+class FieldDatasourceConversionRequest(
+    RootModel[
+        FieldDatasourceCredentialsRequest
+        | FieldDatasourceReuseRequest
+        | FieldDatasourceCopyRequest
     ]
-    name: Annotated[str, Field(description="Display name for the datasource.")]
-    credentials: Annotated[
-        dict[str, Any] | None,
-        Field(
-            description="Provider credentials. googledrive: service_account_file (JSON string). sharepoint: client_id, client_secret, tenant_id, site_id (opt), site_name (opt), instance_url (opt). servicenow: instance_url, username, password. webscrapper: none required. smb: instance_url (smb://host[:port]), username, password."
-        ),
-    ] = None
-    filter_criteria: Annotated[
-        dict[str, Any] | None,
-        Field(
-            description="Provider filter criteria. googledrive: folder_id (required), recursive (opt). sharepoint: folder_path (required), recursive (opt). servicenow: doc_type (required, e.g. 'knowledge'). webscrapper: start_url (required). smb: share_name (required), path (opt), recursive (opt)."
-        ),
-    ] = None
+):
+    root: (
+        FieldDatasourceCredentialsRequest
+        | FieldDatasourceReuseRequest
+        | FieldDatasourceCopyRequest
+    )
 
 
 class AskResultItem(BaseModel):
@@ -2366,10 +2699,10 @@ class AskResultItem(BaseModel):
     workspace: Annotated[
         SearchWorkspace | None, Field(description="Workspace the document belongs to.")
     ]
-    bboxes: Annotated[
-        list[SearchBbox] | None,
+    blocks: Annotated[
+        list[SearchBlock] | None,
         Field(
-            description="Merged bounding boxes for the chunk's text on the source PDF. Present only when include_bboxes=true. Empty list for vision-mode, non-PDF, or pre-v2.2.1 chunks."
+            description="(since 3.18.0) The layout blocks the chunk was cut from, in reading order: whole blocks, so a block split across chunks covers more than this result's text. Boxes are on the 0–1000 grid of the page the model read: the PDF page, or for Office, HTML and image files the PDF served by `/v3/preview`. Present only when include_blocks=true and the chunk was grounded; empty when none of its text came from a block."
         ),
     ] = None
     warnings: Annotated[
@@ -2378,14 +2711,6 @@ class AskResultItem(BaseModel):
             description="Present only when a pipeline signal degrades. Absent in the happy path."
         ),
     ] = None
-
-
-class FacetScopeResponse(BaseModel):
-    has_signal: Annotated[bool, Field(title="Has Signal")]
-    groups: Annotated[list[RootGroup], Field(title="Groups")]
-    prompt_context: Annotated[str | None, Field(title="Prompt Context")] = None
-    prompt_version: Annotated[str | None, Field(title="Prompt Version")] = None
-    scope_completion: ScopeCompletion | None = None
 
 
 class FileCreateResponseSerializerV3(BaseModel):
@@ -2557,7 +2882,7 @@ class FileRetrieveResponseSerializerV3(BaseModel):
     pages: Annotated[
         list[Page] | None,
         Field(
-            description="Per-page document text in the canonical `{ index, markdown }` shape shared with /parse and /ocr. Only included when include_content=true. Intended replacement for the flat `content` string. For documents ingested before per-page text was stored, the full `content` is returned as a single page (index 1); empty only when there is no content at all."
+            description="Per-page document text in the canonical `{ index, markdown }` shape shared with /parse and /ocr. Only included when include_content=true. Intended replacement for the flat `content` string. For documents ingested before per-page text was stored, the full `content` is returned as a single page (index 1); empty only when there is no content at all. A page grounded at ingestion also carries its `blocks`, as on /parse; boxes for Office, HTML and image files are on the PDF served by `/v3/preview`."
         ),
     ] = None
     status_detail: Annotated[
@@ -2663,7 +2988,7 @@ class PatchedUpdateWorkspaceV3Request(BaseModel):
     datasource: Annotated[
         FieldDatasourceConversionRequest | None,
         Field(
-            description="Datasource configuration to convert this workspace into a read-only synced workspace. Workspace OWNER (or a role granting workspace edit/delete) only. Cannot be undone."
+            description="Datasource configuration to convert this workspace into a read-only synced workspace: new credentials, the `id` of a datasource to reuse, or `copy_credentials_from` to build a new datasource on another one's stored credentials. Workspace OWNER (or a role granting workspace edit/delete) only. Cannot be undone."
         ),
     ] = None
 
@@ -2689,10 +3014,10 @@ class SearchResultItem(BaseModel):
     workspace: Annotated[
         SearchWorkspace | None, Field(description="Workspace the document belongs to.")
     ]
-    bboxes: Annotated[
-        list[SearchBbox] | None,
+    blocks: Annotated[
+        list[SearchBlock] | None,
         Field(
-            description="Merged bounding boxes for the chunk's text on the source PDF. Present only when include_bboxes=true. Empty list for vision-mode, non-PDF, or pre-v2.2.1 chunks."
+            description="(since 3.18.0) The layout blocks the chunk was cut from, in reading order: whole blocks, so a block split across chunks covers more than this result's text. Boxes are on the 0–1000 grid of the page the model read: the PDF page, or for Office, HTML and image files the PDF served by `/v3/preview`. Present only when include_blocks=true and the chunk was grounded; empty when none of its text came from a block."
         ),
     ] = None
 
@@ -2717,9 +3042,26 @@ class StandardWorkspaceV3DetailsResponse(BaseModel):
             description="The caller's permissions on this workspace, including the limit of a workspace-scoped API key."
         ),
     ]
+    members_count: Annotated[
+        int | None,
+        Field(
+            description="(since 3.18.0) How many users and groups are members of this workspace, as listed by GET /api/v3/workspaces/{id}/members. Null when the caller may not list the members."
+        ),
+    ]
     used_storage: float
     summaries: list[WorkspaceSummary]
-    sync: WorkspaceSync | None
+    sync: Annotated[
+        WorkspaceSync | None,
+        Field(
+            description="A workspace syncing from several sources reports them as one: the worst status and that source's failure, the counts summed, the datasource's name, and editable false. `imports` describes each source."
+        ),
+    ]
+    imports: Annotated[
+        list[WorkspaceImportV3],
+        Field(
+            description="Every source this workspace syncs from, oldest first. Empty for a manual workspace."
+        ),
+    ]
     scoped_api_keys: list[WorkspaceScopedAPIKey]
 
 
@@ -2737,7 +3079,18 @@ class StandardWorkspaceV3ListResponse(BaseModel):
     updated_at: AwareDatetime
     files_count: int
     user_role: UserRoleEnum | BlankEnum
-    sync: WorkspaceSync | None
+    sync: Annotated[
+        WorkspaceSync | None,
+        Field(
+            description="A workspace syncing from several sources reports them as one: the worst status and that source's failure, the counts summed, the datasource's name, and editable false. `imports` describes each source."
+        ),
+    ]
+    imports_count: Annotated[
+        int,
+        Field(
+            description="How many sources this workspace syncs from. 0 for a manual workspace."
+        ),
+    ]
     scoped_api_keys: list[WorkspaceScopedAPIKey]
     taxonomy: WorkspaceTaxonomy | None
 
