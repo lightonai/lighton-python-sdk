@@ -869,9 +869,9 @@ for ct in ContentType.list(client, include_attributes=True):
 
 ### Resolving the scope from a question
 
-`ContentType.scope()` reads a question and ranks the taxonomy against it, so you get
-`content_type=`/`attribute=` filters without hard-coding paths. Pass it a `model` and
-the API runs that LLM for you, returning the filters it inferred:
+`ContentType.scope()` reads a question and infers the `content_type=`/`attribute=`
+filters it implies, so you don't hard-code paths. Pass it a `model` and that LLM picks
+them:
 
 ```python
 from lighton import ContentType, LightOn
@@ -891,57 +891,37 @@ with LightOn() as client:
     answer = client.ask("why were they rejected", scope=scope)
 ```
 
+`mode=` trades coverage against speed and cost:
+
+| `ScopeMode` | How it infers | Needs `model` |
+|---|---|---|
+| `.strict` (default, beta) | No LLM: fastest and precise, but misses paraphrases. | No |
+| `.moderate` (beta) | The model picks among the likely values: one LLM call. | Yes |
+| `.advanced` (default with a `model`) | The model picks among every value your documents hold: widest coverage, cost grows with your catalog. | Yes |
+
 `scope=` is accepted by both [`ask`](#ask-single-turn-rag) and
 [`search`](#search-retrieval-only-no-generation), and applies the filters for you. It
-also takes `True`, which resolves a scope from that same query with no LLM at all:
-cheaper (one extra request, no generation), and by content type only, since
-inferring attribute filters is what the model is for.
+also takes `True`, which infers them from that same query in `strict` mode, for one
+extra request and no LLM:
 
 ```python
-# no model, no attribute filters, one extra round trip
 client.search("termination clause", scope=True)
 ```
 
-`True` is a loose net, not a precise one: with no `model` to pick a winner, it keeps
-*every* content type the endpoint scored — up to its default of 20, weak matches
-included — so on a small taxonomy it may not narrow much at all. Resolve the scope
-yourself when you want a tight filter, and pass that:
+The filters only use values from documents you can read, and always match at least one
+of them. When nothing is inferred, `filters()` is `{}` and the search runs unfiltered.
+Resolve the scope yourself to find out why, `warnings` says what was dropped and
+whether inference could run at all:
 
 ```python
-top = ContentType.scope(client, "termination clause", max_results=3)
-client.search("termination clause", scope=top)
+scope = ContentType.scope(client, "termination clause")
+if not scope.filters():
+    print(scope.warnings)
 ```
 
-Nothing is stored: each call is one stateless inference. What comes back:
-
-| | |
-|---|---|
-| `has_signal` | Whether anything scored above `threshold`. False means narrow nothing. |
-| `content_types` | Every scored content type, best first, with typed `attributes`. |
-| `groups` | The same hits kept in the server's per-tree grouping. |
-| `completion` | The model's inferred scope. `None` unless you passed `model`. |
-| `prompt_context` | An LLM-ready description of the matched schema (see below). |
-| `filters()` | The filters this scope narrows to, `{}` when it narrows nothing. |
-
-Without a `model` you get `prompt_context` instead of a `completion`: a ready-made
-prompt describing the matched content types and their attributes, for running against
-whatever LLM you already have. Omit the query too and you get the whole taxonomy,
-which is what you want baked into a system prompt:
-
-```python
-catalog = ContentType.scope(client)  # no query: the full schema
-system_prompt = f"Available document types:\n{catalog.prompt_context}"
-```
-
-A scored hit carries `.path`, so it goes anywhere a `ContentType` does — every
-parameter that names a content type takes the `ContentTypeRef` union (node, scored
-hit, or path string), so this type-checks as well as it runs:
-
-```python
-best = ContentType.scope(client, "mutual NDA expiring 2025").content_types[0]
-print(best.path, best.score, best.doc_count)
-client.search("termination clause", content_type=[best])
-```
+Every mode needs at least one content type below a root. `strict` and `moderate` also
+rely on an index of your taxonomy that the API builds for you, so they infer nothing for
+a few minutes after your company's first request; `advanced` doesn't need it.
 
 `scope=` refuses to combine with an explicit `content_type=`/`attribute=`: pass the
 scope or the filters, not both, so it is always clear which narrowed the search.

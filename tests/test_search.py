@@ -90,29 +90,16 @@ def test_search_facet_filters():
 # --- scope= ----------------------------------------------------------------
 
 
-def _scope_body():
-    """A FacetScopeResponse with one scored content type and no completion."""
+def _scope_body(content_type=("patent:electricity",), attribute=()):
+    """A FacetScopeResponse body, as the wire nests it."""
     return {
-        "has_signal": True,
-        "groups": [
-            {
-                "root": "patent",
-                "root_label": "Patent",
-                "max_score": 1.85,
-                "content_types": [
-                    {
-                        "path": "patent:electricity",
-                        "label": "Electricity",
-                        "root": "patent",
-                        "score": 1.85,
-                        "chunk_count": 15,
-                        "doc_count": 18000,
-                        "attributes": [],
-                    }
-                ],
+        "filters": {
+            "facets": {
+                "content_type": list(content_type),
+                "attribute": list(attribute),
             }
-        ],
-        "prompt_context": "ctx",
+        },
+        "warnings": {"facets": []},
     }
 
 
@@ -121,14 +108,14 @@ def test_search_scope_true_resolves_then_filters():
 
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append((req.url.path, json.loads(req.content)))
-        if req.url.path == "/api/v3/content-types/scope":
-            return httpx.Response(200, json=_scope_body())
+        if req.url.path == "/api/v3/scope":
+            return httpx.Response(200, json=_scope_body(attribute=["status:open"]))
         return httpx.Response(200, json={"results": []})
 
     make_client(handler).search("battery cooling", scope=True)
 
     assert [path for path, _ in seen] == [
-        "/api/v3/content-types/scope",
+        "/api/v3/scope",
         "/api/v3/search",
     ], "the scope must be resolved before the search it narrows"
     # resolved from the search's own query, with no model (no LLM call)
@@ -136,19 +123,14 @@ def test_search_scope_true_resolves_then_filters():
     assert seen[1][1] == {
         "query": "battery cooling",
         "content_type": ["patent:electricity"],
+        "attribute": ["status:open"],
     }
 
 
 def test_search_with_a_resolved_scope_sends_no_extra_request():
     seen = []
-    scope = FacetScope.model_validate(
-        {
-            **_scope_body(),
-            "scope_completion": {
-                "content_type": "patent:electricity",
-                "attribute": ["filing_date:>=2023-01-01"],
-            },
-        }
+    scope = FacetScope(
+        content_type=["patent:electricity"], attribute=["filing_date:>=2023-01-01"]
     )
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -165,13 +147,13 @@ def test_search_with_a_resolved_scope_sends_no_extra_request():
     }
 
 
-def test_search_scope_narrows_nothing_without_a_signal():
+def test_search_scope_that_infers_nothing_is_a_plain_search():
     seen = []
 
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append(json.loads(req.content))
-        if req.url.path == "/api/v3/content-types/scope":
-            return httpx.Response(200, json={**_scope_body(), "has_signal": False})
+        if req.url.path == "/api/v3/scope":
+            return httpx.Response(200, json=_scope_body(content_type=()))
         return httpx.Response(200, json={"results": []})
 
     make_client(handler).search("q", scope=True)

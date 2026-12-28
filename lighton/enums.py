@@ -148,6 +148,14 @@ class RelevanceScoring(StrEnum):
     scoring_and_filtering = "scoring_and_filtering"  # score and drop below threshold
 
 
+class ScopeMode(StrEnum):
+    """How `ContentType.scope()` infers filters: coverage against speed and cost."""
+
+    strict = "strict"  # [Beta] no model call, fastest, misses paraphrases
+    moderate = "moderate"  # [Beta] a model picks among the likely values
+    advanced = "advanced"  # a model picks among every value, cost grows with catalog
+
+
 class Role(StrEnum):
     """Access role granted by an API-key scope on a workspace."""
 

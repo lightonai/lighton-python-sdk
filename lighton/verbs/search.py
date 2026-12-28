@@ -46,22 +46,19 @@ class SearchMixin(_VerbClient):
                 must exist. Excludes files.
             files: Restrict to these files (File objects or ids). Excludes
                 workspaces and tags.
-            content_type: Restrict to these content types (nodes, scored hits
-                from `scope()`, or path strings; OR-matched, exact-or-subtree,
-                e.g. "legal" also matches "legal:contract"; wildcards
-                `legal:contract*`, `*nda*`).
+            content_type: Restrict to these content types (nodes or path strings;
+                OR-matched, exact-or-subtree, e.g. "legal" also matches
+                "legal:contract"; wildcards `legal:contract*`, `*nda*`).
             attribute: Restrict by attribute value, e.g.
                 `["fiscal_year:2024|2025", "status:active"]`. Entries are ANDed,
                 `|` ORs within one entry. Also `name` (has any value),
                 `name:>value`, `name:prefix*`, `name:*text*`.
             scope: Derive `content_type`/`attribute` from the query instead of
-                naming them. True resolves a scope from this query (one extra
-                request, no LLM) and narrows by every content type it scores, up
-                to the endpoint's default 20, so it is a loose net; pass a
-                `ContentType.scope(..., max_results=3)` to narrow harder. A
-                `FacetScope` from `ContentType.scope(..., model=...)` is applied
-                as-is, attribute filters included. Refuses to combine with an
-                explicit `content_type`/`attribute`.
+                naming them. True infers them from this query in the default
+                `strict` mode (one extra request, no LLM), and narrows nothing
+                when it infers nothing. For more coverage, pass a `FacetScope`
+                from `ContentType.scope(..., model=...)`, applied as-is.
+                Refuses to combine with an explicit `content_type`/`attribute`.
             max_results: Chunks to return after reranking (1–100; server default 10).
             mode: SearchMode.text (hybrid keyword+vector) or .vision (page-image).
             relevance_scoring: RelevanceScoring, .scoring_and_filtering (default),

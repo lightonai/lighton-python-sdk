@@ -465,63 +465,45 @@ models no facet fields locally.
   (`LightOnAPIError.index`).
 
 - **Scope is a `ContentType` classmethod, not a verb.** `ContentType.scope(client,
-  query=, max_results=, threshold=, model=, relevance_scoring=)` POSTs
-  `/content-types/scope` and returns a `FacetScope`. It sits with `list`/`templates`/
-  `batch` because the URL, the OpenAPI tag and the domain are all content types, and
-  because `verbs/` means the *primary* verbs (ask/search/parse/extract); scope serves
-  search rather than standing beside it. It can't reuse `_action()`, which injects an
-  `action` field and posts to `_BASE`. The endpoint is stateless: no ids, no CRUD, no
-  pagination, so there was never an active-record question.
-- **Curated `FacetScope`/`ScopeGroup`/`ScopedContentType`/`ScopeCompletion`**, not the
-  generated `FacetScopeResponse`, for one concrete reason on top of the file's existing
-  preference: the schema types `ScoredContentType.attributes` as free-form `object[]`
-  (`additionalProperties: true`), so codegen yields `list[dict]` where the wire actually
-  sends exactly the existing **`Attribute`** shape. Curating reuses `Attribute` and gets
-  `.choices` typed. `ScopedContentType` carries `.path`, so `_path()`/`_paths()` accept
-  a scored hit wherever a `ContentType` goes. The curated `ScopeCompletion` shares its
-  name with the generated one; they never meet, since `types/api` isn't re-exported from
-  `lighton`. `FacetScope.completion` is the **one aliased field** in the SDK
-  (`alias="scope_completion"`, with `populate_by_name=True`): the wire name stutters on
-  a `FacetScope`. Don't spread the pattern without a reason that good.
-- **`filters()` precedence**: a `completion` that inferred anything wins outright, then
-  `has_signal` false means `{}`, then the scored paths. A completion outranks
-  `has_signal` deliberately: `has_signal` gates *retrieval* scores, and vetoing an
-  explicit answer from the model with it would throw away the LLM call the caller paid
-  for. Keys are absent rather than empty, so "no filter" and "empty filter" can't be
-  confused. It returns a plain dict and the docs pass it **by keyword, not splatted**:
-  ty checks `**dict[str, list[str]]` against every parameter of `search`, so the splat
-  fails on `workspaces`. Not worth widening a signature or a `# ty: ignore`, and
-  `scope=` is the ergonomic path anyway.
-- **`scope=True` is retrieval-only narrowing**, resolving with no `model` and filtering
-  by the content types it scores. It is the same code path as a passed-in `FacetScope`,
-  just resolved for you, because `filters()` already falls back to the scored paths when
-  there is no completion. No string form (`scope="some-model"`) on purpose: `ask`
-  already has a `model=` for answer generation, and two differently-meaning model names
-  in one call is a trap. Paying for scope inference stays an explicit
-  `ContentType.scope(..., model=...)`. Known ceiling, documented rather than fixed:
-  `True` resolves at the endpoint's defaults, so it keeps **every** scored type, up to
-  20 — a loose net that on a small taxonomy narrows almost nothing. It can't be
-  tightened client-side (the response echoes no per-hit threshold, and inventing a cut
-  would be the SDK making retrieval policy), so `max_results=` at resolve time is the
-  lever, and the README/docstrings say so instead of implying `True` is precise. Give
-  it a `scope_max_results`-style knob only if callers actually ask: that is a second
-  way to spell `ContentType.scope()`.
-- **`ContentTypeRef = ContentType | ScopedContentType | str`** (content_type.py,
-  exported) is the type of every parameter that names a content type: `ask`/`search`'s
-  `content_type`, `File.classify`/`unclassify`/`set_attribute`/`clear_attribute`, the
-  `FacetAction` constructors, and `ContentType`'s own `parent`/`content_type` args. One
-  alias, not a union spelled out fifteen times, because it is one rule — *we accept
-  anything with a `.path`*, the annotation counterpart of `_path()`/`_paths()`. It
-  earned itself when `ScopedContentType` arrived: duck-typing made a scored hit work at
-  runtime while every signature still said `ContentType | str`, so `ty` rejected the
-  call the README was recommending. Widening one alias fixed all fifteen. The SDK's
-  other coercions (`File | int`, `Tag | int | str`) stay spelled out, they have two
-  members and no third is coming; alias a union once a *third* accepted type shows up,
-  not before.
-- **`relevance_scoring` on `scope()` is `Literal[RelevanceScoring.none] | None`**, since
-  the endpoint accepts only `"none"` or nothing while the shared enum has three members.
-  Static typing catches it, and a `ValueError` catches it at runtime too, the same trade
-  as `define_attribute`'s missing-`choices` check.
+  query, mode=, model=)` POSTs `/api/v3/scope` and returns a `FacetScope`. The URL left
+  `/content-types` in 3.18.0 (the old one is a 410), but it stays here: what it infers
+  is still content types and their attributes, and `verbs/` means the *primary* verbs
+  (ask/search/parse/extract); scope serves search rather than standing beside it. The
+  endpoint is stateless: no ids, no CRUD, no pagination, so there was never an
+  active-record question.
+- **3.18.0 replaced ranking with filters.** The endpoint used to return scored content
+  types plus a prompt, and the SDK turned those into filters. It now returns the filters
+  themselves, so `ScopeGroup`/`ScopedContentType`/`ScopeCompletion` and the
+  `max_results`/`threshold`/`relevance_scoring` knobs are gone, with no shim: the server
+  rejects those parameters, so a `TypeError` is the honest answer.
+- **`FacetScope` is flat, the wire is not.** The response nests under
+  `filters.facets`/`warnings.facets`; `scope()` unwraps that single level by hand rather
+  than through aliases, so a caller can also build a `FacetScope(content_type=[...])`.
+  Un-flatten it if the API ever adds a second filter kind beside `facets`.
+- **`model=` without `mode=` means `advanced`.** The API takes `mode` as an object
+  carrying its own `model`; the SDK keeps two flat arguments. Defaulting to `advanced`
+  keeps pre-3.18 `scope(model=...)` calls working, on the only mode that isn't beta. A
+  mode/model mismatch is **not** checked client-side: the API's 422 already names it.
+- **`filters()`** returns a plain dict with keys absent rather than empty, so "no
+  filter" and "empty filter" can't be confused. The docs pass it **by keyword, not
+  splatted**: ty checks `**dict[str, list[str]]` against every parameter of `search`, so
+  the splat fails on `workspaces`. Not worth widening a signature or a `# ty: ignore`,
+  and `scope=` is the ergonomic path anyway.
+- **`scope=True` infers in `strict` mode**, no LLM call. It is the same code path as a
+  passed-in `FacetScope`, just resolved for you. No string form (`scope="some-model"`)
+  on purpose: `ask` already has a `model=` for answer generation, and two
+  differently-meaning model names in one call is a trap. Paying for inference stays an
+  explicit `ContentType.scope(..., model=...)`. Known ceiling: `True` swallows
+  `warnings`, so an unfiltered search doesn't say why; the README points at resolving
+  the scope yourself.
+- **`ContentTypeRef = ContentType | str`** (content_type.py, exported) is the type of
+  every parameter that names a content type: `ask`/`search`'s `content_type`,
+  `File.classify`/`unclassify`/`set_attribute`/`clear_attribute`, the `FacetAction`
+  constructors, and `ContentType`'s own `parent`/`content_type` args. It is the
+  annotation counterpart of `_path()`/`_paths()`. It earned the alias when a third
+  member (the scored hit, gone since 3.18.0) had to reach fifteen signatures; it stays
+  because it is public. The SDK's other coercions (`File | int`, `Tag | int | str`) stay
+  spelled out.
 
 If adding new resources, subclass `_ActiveRecord`: set `_base`/`_resource`, declare the
 field schema (narrow `id`), and add `create()`/`save()`. Everything else is inherited.

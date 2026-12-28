@@ -464,7 +464,7 @@ class File(_ActiveRecord):
         return self._api("POST", f"{_BASE}/{self.id}/facets", json=action._body())
 
     def classify(self, content_type: ContentTypeRef) -> File:
-        """Assign a content type to this file (node, scored hit, or path string).
+        """Assign a content type to this file (node or path string).
 
         Args:
             content_type: The content type to assign, e.g. "legal:contract:nda".
