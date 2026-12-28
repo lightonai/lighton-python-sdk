@@ -23,9 +23,10 @@ import time
 import traceback
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from types import FunctionType
+from typing import Literal
 
 import typer
 from pydantic import BaseModel, Field
@@ -91,6 +92,21 @@ class DocumentOutline(BaseModel):
 
     overview: DocumentSummary = Field(description="Summary of the whole document.")
     sections: list[Section] = Field(description="Every top-level section heading.")
+
+
+class OptionalFields(BaseModel):
+    """Every kind of `X | None`: an `anyOf`, so a 422, unless the SDK folds it.
+
+    Separate from `DocumentOutline` because the API caps a schema at 10 properties,
+    nested ones included.
+    """
+
+    first_section: Section | None = Field(None, description="First section, if any.")
+    authors: list[str] | None = Field(None, description="Authors, null if not named.")
+    issued_on: date | None = Field(None, description="Issue date, null if absent.")
+    kind: Literal["contract", "letter", "report"] | None = Field(
+        None, description="Kind of document, null if none fits."
+    )
 
 
 class GroundedAnswer(BaseModel):
@@ -799,6 +815,11 @@ def extract(c: Ctx) -> None:
         "nested dict extract returned no data"
     )
     _say(f"nested (raw dict): {as_dict.result.data}")
+
+    optional = c.client.extract(OptionalFields, path=doc)
+    assert optional.result and optional.result.data, "optional fields: no data"
+    OptionalFields.model_validate(optional.result.data[0])
+    _say(f"optional fields: {optional.result.data[0]}")
 
     # file=: extract from the already-ingested file, no re-upload
     by_id = c.client.extract(DocumentSummary, file=c.uploaded())

@@ -1,15 +1,19 @@
 """extract verb: pydantic/dict → vLLM schema, url vs path upload."""
 
 import json
+from datetime import date
+from typing import Literal
 
 import httpx
 import pytest
+from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from lighton import ExecMode, File, LightOn, LightOnConfiguration
 from lighton.exceptions import LightOnError
 from lighton.utils import (
+    as_json_schema,
     convert_pydantic_to_response_format_json,
     validate_response_format_json,
 )
@@ -61,6 +65,63 @@ def test_extract_pydantic_schema_is_normalized():
     # nullable str | None collapses to a type array
     assert person["properties"]["prenom"]["type"] == ["string", "null"]
     assert schema["properties"]["objet"]["type"] == ["string", "null"]
+
+
+class Party(BaseModel):
+    """A party to the agreement."""
+
+    name: str
+    role: str | None = None
+
+
+class Optionals(BaseModel):
+    text: str | None = None
+    number: int | float | None = None
+    short: str | None = Field(None, max_length=3)
+    day: date | None = None
+    names: list[str] | None = None
+    party: Party | None = Field(None, description="The supplier.")
+    parties: list[Party | None] | None = None
+    kind: Literal["contract", "letter"] | None = None
+    only: Literal["contract"] | None = None
+
+
+def test_optional_fields_of_any_type_lose_their_any_of():
+    """`extract` 422s on `anyOf`, so every `X | None` must be folded, meaning intact."""
+    before = Optionals.model_json_schema()
+    after = convert_pydantic_to_response_format_json(Optionals)
+    validate_response_format_json(after)
+    assert "anyOf" in json.dumps(before) and "anyOf" not in json.dumps(after)
+    assert after["properties"]["party"]["description"] == "The supplier."
+
+    # Same verdict from both schemas on every value, right or wrong, for each field.
+    party = {"name": "Acme", "role": None}
+    values: list[object] = [None, "contract", "abcd", "ab", 3, 1.5, True, [], ["a"]]
+    values += [[1], [None], party, {"role": "x"}, {"name": 1}, [party, None]]
+    old, new = Draft202012Validator(before), Draft202012Validator(after)
+    for name in Optionals.model_fields:
+        assert new.is_valid({name: None})
+        for value in values:
+            sample = {name: value}
+            assert new.is_valid(sample) == old.is_valid(sample), sample
+
+
+def test_a_real_union_is_left_as_it_is():
+    """No single `type` can express it: the API's own 422 is clearer than a guess."""
+
+    class Doc(BaseModel):
+        owner: Party | list[str] | None = None
+
+    schema = convert_pydantic_to_response_format_json(Doc)
+    assert len(schema["properties"]["owner"]["anyOf"]) == 3
+
+    # handwritten branches with no type to fold, `true` included, pass through as well
+    for branches in (
+        [True, {"type": "null"}],
+        [True, {"type": "string", "enum": ["a"]}],
+    ):
+        raw = {"type": "object", "properties": {"x": {"anyOf": branches}}}
+        assert as_json_schema(raw)["properties"]["x"] == {"anyOf": branches}
 
 
 def test_extract_url_sends_json():
