@@ -11,10 +11,9 @@ name/type/value shape used by both. `ContentTypeAction`/`ContentTypeResult` and
 `FacetAction`/`FacetResult` are the write and result shapes of the two batch
 endpoints, `ContentType.batch()` and `File.batch_facets()`.
 
-`FacetScope` is what `ContentType.scope()` resolves: the taxonomy ranked against a
-natural-language query, plus the `content_type`/`attribute` filters to narrow a
-search with. `ScopeGroup`/`ScopedContentType`/`ScopeCompletion` are its parts, and
-`resolve_scope()` is the coercion helper `ask`/`search` call for their `scope=`.
+`FacetScope` is what `ContentType.scope()` resolves: the `content_type`/`attribute`
+filters a natural-language query implies. `resolve_scope()` is the coercion helper
+`ask`/`search` call for their `scope=`.
 
 `ContentTypeRef` is what every "name a content type" parameter takes across the
 SDK, here and on `File`/`ask`/`search`.
@@ -25,7 +24,7 @@ from __future__ import annotations
 # The list() classmethod shadows builtin list in annotations (class scope).
 from builtins import list as _list
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -33,7 +32,7 @@ from lighton.enums import (
     AttributeType,
     ContentTypeActionType,
     FacetActionType,
-    RelevanceScoring,
+    ScopeMode,
 )
 from lighton.utils import _compact, _path, _paths
 
@@ -41,6 +40,7 @@ if TYPE_CHECKING:
     from lighton._client import LightOn
 
 _BASE = "/api/v3/content-types"
+_SCOPE = "/api/v3/scope"
 
 MAX_CONTENT_TYPE_ACTIONS = 50
 """Actions per `ContentType.batch()` call, the API's cap. Split a longer job yourself."""
@@ -125,65 +125,46 @@ class ContentType(BaseModel):
     def scope(
         cls,
         client: LightOn,
-        query: str | None = None,
+        query: str,
         *,
-        max_results: int | None = None,
-        threshold: float | None = None,
+        mode: ScopeMode | None = None,
         model: str | None = None,
-        relevance_scoring: Literal[RelevanceScoring.none] | None = None,
     ) -> FacetScope:
-        """Rank the taxonomy against a question (POST /content-types/scope).
+        """Infer the filters a question implies (POST /scope).
 
         Turns free text into the `content_type`/`attribute` filters `ask` and
-        `search` take, so a caller doesn't have to know the taxonomy by heart.
-        Three modes, by argument:
+        `search` take, so a caller doesn't have to know the taxonomy by heart. The
+        filters only use values from documents you can read, and together they
+        always match at least one of them. Nothing is stored: this is one
+        stateless inference call.
 
-        - **prompt** (no `model`): scored content types plus `prompt_context`, a
-          ready-made prompt for your own LLM. No `completion`.
-        - **completion** (`model=`): the API runs that LLM itself and returns the
-          inferred scope in `completion`, attribute filters included.
-        - **catalog** (`relevance_scoring=RelevanceScoring.none`): every content
-          type at score 0, `max_results`/`threshold` ignored. Pair it with `model`
-          to infer over the whole taxonomy rather than the query-relevant slice.
-
-        Nothing is stored: this is one stateless inference call.
+        `strict` and `moderate` rely on a search index of your taxonomy that the
+        API builds for you. For a few minutes after your company's first request
+        they infer nothing, and `warnings` says so; `advanced` answers meanwhile.
 
         Args:
             client: The client to query with.
-            query: The natural-language question (max 2000 chars). Omit it for the
-                full schema catalog, which is what you want for a system prompt.
-            max_results: Content types to return (1-100; server default 20).
-            threshold: Score above which `has_signal` goes true (server default
-                1.8). Pass 0 to disable the gate.
-            model: Technical name of the LLM that infers the scope. Omit to get
-                `prompt_context` and run your own. On `ask`, note this is a
-                different model from its answer-generation `model`.
-            relevance_scoring: Only `RelevanceScoring.none` is accepted here (skip
-                scoring, return the whole catalog); omit for the default scoring.
+            query: The natural-language question (max 2000 chars).
+            mode: How to infer, see `ScopeMode`. Omitted, it is `strict` without a
+                `model` and `advanced` with one.
+            model: Technical name of the LLM that infers the filters. Required by
+                `moderate` and `advanced`, refused by `strict`. On `ask`, note this
+                is a different model from its answer-generation `model`.
 
         Returns:
-            The resolved scope. Feed it to `ask`/`search` as `scope=`, or read
-            `filters()` yourself.
-
-        Raises:
-            ValueError: If `relevance_scoring` is anything but
-                `RelevanceScoring.none`, which the API rejects anyway, caught here
-                to save the round trip.
+            The inferred filters. Feed the result to `ask`/`search` as `scope=`, or
+            read `filters()` yourself. Empty when the question implies none, or when
+            inference couldn't run: check `warnings` to tell those apart.
         """
-        if relevance_scoring is not None and relevance_scoring != RelevanceScoring.none:
-            raise ValueError(
-                f"scope() only accepts relevance_scoring=RelevanceScoring.none, "
-                f"got {relevance_scoring}"
-            )
-        body = _compact(
-            query=query,
-            max_results=max_results,
-            threshold=threshold,
-            model=model,
-            relevance_scoring=relevance_scoring,
-        )
-        return FacetScope.model_validate(
-            client._request("POST", f"{_BASE}/scope", json=body)
+        body: dict[str, Any] = {"query": query}
+        if mode is None and model is not None:
+            mode = ScopeMode.advanced
+        if mode is not None:
+            body["mode"] = _compact(name=mode, model=model)
+        data = client._request("POST", _SCOPE, json=body)
+        # Only `facets` exists today; the nesting leaves room for other filter kinds.
+        return FacetScope(
+            **data["filters"]["facets"], warnings=data["warnings"]["facets"]
         )
 
     # --- taxonomy writes ---------------------------------------------------
@@ -698,124 +679,38 @@ class ContentTypeResult(BaseModel):
     )
 
 
-class ScopedContentType(BaseModel):
-    """One content type scored against a query by `ContentType.scope()`.
-
-    It carries `.path`, so it is a `ContentTypeRef`: `search(content_type=[hit])`
-    and `doc.classify(hit)` both work, and type-check.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    path: str = Field(description="Full taxonomy path, e.g. legal:contract:nda.")
-    label: str = Field(description="Human-readable label.")
-    root: str = Field(description="Path of the tree this node belongs to.")
-    score: float = Field(
-        description="Relevance to the query; 0 when scoring was skipped."
-    )
-    chunk_count: int = Field(description="Chunks matching the query under this type.")
-    doc_count: int = Field(description="Documents classified under this type.")
-    attributes: _list[Attribute] = Field(
-        default_factory=list,
-        description="Attribute definitions on this type; `value` is always None here.",
-    )
-
-
-ContentTypeRef = ContentType | ScopedContentType | str
-"""Anything that names a content type: a taxonomy node, a scored hit, or a path.
+ContentTypeRef = ContentType | str
+"""Anything that names a content type: a taxonomy node, or a path.
 
 Exactly what `_path()`/`_paths()` coerce, so every parameter that takes a content
-type takes all three. Declared once here rather than spelled out per signature:
-it is one rule (*we accept a `.path`*), and `ScopedContentType` was added to it
-without touching the fifteen signatures that state it.
+type takes both. Declared once here rather than spelled out per signature.
 """
 
 
-class ScopeGroup(BaseModel):
-    """The scored content types of one taxonomy tree, as `scope()` groups them."""
+class FacetScope(BaseModel):
+    """The filters a question implies, what `ContentType.scope()` returns."""
 
     model_config = ConfigDict(extra="ignore")
 
-    root: str = Field(description="Path of the tree's root node.")
-    root_label: str = Field(description="Human-readable label of the root.")
-    max_score: float = Field(description="Best score among this group's types.")
-    content_types: _list[ScopedContentType] = Field(
-        default_factory=list, description="The tree's scored content types."
-    )
-
-
-class ScopeCompletion(BaseModel):
-    """The LLM's inferred scope, present only when `scope()` was given a `model`.
-
-    Its `content_type`/`attribute` are already normalized to the paths and filter
-    syntax `ask`/`search` expect, which is what `FacetScope.filters()` hands back.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    content_type: str | None = Field(
-        None, description="Inferred content-type path, None when it inferred none."
+    content_type: _list[str] = Field(
+        default_factory=list,
+        description="Inferred content-type paths: one, or none.",
     )
     attribute: _list[str] = Field(
         default_factory=list,
-        description='Inferred attribute filters, e.g. ["filing_date:>=2023-01-01"].',
-    )
-    raw_output: str = Field("", description="The model's unparsed output.")
-    normalized: bool = Field(
-        False, description="Whether a label had to be mapped onto its attribute name."
+        description=(
+            "Inferred attribute filters, all of which must match, e.g. "
+            '["filing_date:>=2023-01-01"].'
+        ),
     )
     warnings: _list[str] = Field(
         default_factory=list,
         description=(
-            "Why inference degraded, empty in the happy path. A failed model call "
-            "lands here rather than failing the request."
+            "Every filter dropped or rewritten, and why none was inferred when "
+            "inference couldn't run. A failed model call lands here rather than "
+            "failing the request."
         ),
     )
-
-
-class FacetScope(BaseModel):
-    """A search scope resolved from a question, what `ContentType.scope()` returns."""
-
-    # populate_by_name so `completion` works as a field name too, not just the
-    # `scope_completion` the wire sends.
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
-
-    has_signal: bool = Field(
-        description="Whether any content type scored above `threshold`."
-    )
-    groups: _list[ScopeGroup] = Field(
-        default_factory=list, description="Scored content types, grouped by tree."
-    )
-    prompt_context: str | None = Field(
-        None,
-        description=(
-            "LLM-ready description of the matched schema. Feed it to your own model "
-            "when you resolve the scope yourself (no `model=`)."
-        ),
-    )
-    prompt_version: str | None = Field(
-        None,
-        description=(
-            "Hash of the prompt template and the data behind it, for reproducing a "
-            "run. Same value means the same prompt was built."
-        ),
-    )
-    completion: ScopeCompletion | None = Field(
-        None,
-        alias="scope_completion",
-        description="The LLM's inferred scope; None unless `scope()` got a `model`.",
-    )
-
-    @property
-    def content_types(self) -> _list[ScopedContentType]:
-        """Every scored content type across the groups, best score first.
-
-        Returns:
-            The flattened, score-ordered hits. `groups` keeps the server's grouping
-            if you want it by tree.
-        """
-        hits = [ct for group in self.groups for ct in group.content_types]
-        return sorted(hits, key=lambda ct: ct.score, reverse=True)
 
     def filters(self) -> dict[str, _list[str]]:
         """The `content_type`/`attribute` filters this scope narrows to.
@@ -827,34 +722,13 @@ class FacetScope(BaseModel):
 
             client.search(query, content_type=scope.filters().get("content_type"))
 
-        Precedence:
-
-        1. A `completion` that inferred anything wins. That is an explicit answer
-           from the model, and `has_signal` (a retrieval-score gate) must not veto it.
-        2. Otherwise, no signal means no narrowing, so `{}`.
-        3. Otherwise the scored paths, which is retrieval-only narrowing. **Every**
-           scored path, not just the best ones: `threshold` gates `has_signal` for
-           the whole scope and isn't echoed per hit, so there is nothing to cut on
-           here. Narrowing to the top few is `scope(..., max_results=3)` at resolve
-           time. No attribute filters either: inferring those needs a `model`.
-
         Returns:
             A dict holding `content_type` and/or `attribute`, empty when the scope
-            says to narrow nothing. A key is absent rather than empty, so a
-            missing filter reads the same as one never asked for.
+            narrows nothing. A key is absent rather than empty, so a missing filter
+            reads the same as one never asked for.
         """
-        done = self.completion
-        if done is not None and (done.content_type or done.attribute):
-            narrowed: dict[str, _list[str]] = {}
-            if done.content_type:
-                narrowed["content_type"] = [done.content_type]
-            if done.attribute:
-                narrowed["attribute"] = _list(done.attribute)
-            return narrowed
-        if not self.has_signal:
-            return {}
-        paths = [ct.path for ct in self.content_types]
-        return {"content_type": paths} if paths else {}
+        found = {"content_type": self.content_type, "attribute": self.attribute}
+        return {name: values for name, values in found.items() if values}
 
 
 class Facet(BaseModel):
@@ -1034,12 +908,8 @@ def resolve_scope(
 
     The one place that knows what `scope=` means, so `ask` and `search` can't
     drift (same reasoning as `FacetAction._body()`). `True` resolves the scope from
-    the verb's own query with no `model`, which is retrieval-only narrowing and
-    costs one extra request but no LLM call. It takes the endpoint's defaults, so
-    it narrows to as many as 20 content types, weak matches included: a loose net,
-    not a precise one. Tighter narrowing is `ContentType.scope(client, query,
-    max_results=3)` passed in, and a `FacetScope` you resolved yourself is applied
-    as-is, attribute filters included.
+    the verb's own query in the default `strict` mode, one extra request but no LLM
+    call. A `FacetScope` you resolved yourself is applied as-is.
 
     Args:
         client: The client to resolve with, used only when `scope` is True.

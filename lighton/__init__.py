@@ -15,9 +15,6 @@ from lighton.content_type import (
     FacetAction,
     FacetResult,
     FacetScope,
-    ScopeCompletion,
-    ScopedContentType,
-    ScopeGroup,
     Template,
 )
 from lighton.enums import (
@@ -31,6 +28,7 @@ from lighton.enums import (
     RelevanceScoring,
     ReprocessLevel,
     Role,
+    ScopeMode,
     SearchMode,
     ThumbnailStatus,
 )
@@ -95,9 +93,7 @@ __all__ = [
     "ReprocessLevel",
     "Role",
     "RootContentType",
-    "ScopeCompletion",
-    "ScopeGroup",
-    "ScopedContentType",
+    "ScopeMode",
     "SearchMode",
     "SourcesEvent",
     "SyncWalk",
