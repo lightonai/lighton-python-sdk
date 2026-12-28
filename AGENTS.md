@@ -32,6 +32,8 @@ lighton/
     batch.py                  # BatchIngest / BatchProgress / FailedIngest (batch results)
     workspace.py              # WorkspaceTaxonomy / WorkspaceSync / SyncWalk / WorkspaceImport / WorkspacePermissions
     api/__init__.py           # GENERATED pydantic models (do not hand-edit)
+docs/                # user guides, one page per topic, linked from the README
+examples/            # runnable single-file scripts, linked from the README
 tests/               # pytest (offline, MockTransport)
   e2e/cli.py         # live-API smoke CLI (typer), NOT collected by pytest: make e2e
 Makefile             # make test, make e2e, make gen-types
@@ -137,7 +139,7 @@ a field whose full domain is known, `workspace_type`/`document_upload_method` st
   `LightOnAPIError`, since HTTP was a clean 200) rather than arriving as an event a
   caller could mistake for a finished answer; and an **unknown event name is skipped**,
   so a new server event can't break existing callers. Being a generator, the request
-  goes out on first iteration, so errors surface there, which the docstring and README
+  goes out on first iteration, so errors surface there, which the docstring and docs
   both state.
 - Deferred: an async client, add it when a real event-loop caller needs one. **`POST /api/v3/preview`** (any supported document to PDF, sync, 20 MB cap) is deliberately **not** a verb: it's internal tooling, not SDK surface. `_request("POST", "/api/v3/preview", files=..., raw=True)` reaches it in one line if that ever changes, which is part of what the `raw` flag buys. Still unwrapped from the current OpenAPI schema: `scoped_api_keys` on the workspace responses; the whole **datasource** surface (`/workspaces/datasource/browse`/`test`, the alpha `PATCH /workspaces/{id}/datasource` credential rotation/pause plus `GET .../datasource/refusals`, and since 3.18.0 `POST /imports` (a second source on a SharePoint workspace) and the alpha `GET /workspaces/datasources` (stored credentials to reuse or copy)), since the SDK creates no synced workspaces and only *reads* `sync`; and `/billing/budget*`. Wrap the datasource writes when a caller needs to rotate credentials (`sync.credentials_rejected` is the trigger), not before: they're mostly alpha.
 - **Config object.** Non-essential knobs (`base_url`, `timeout`, `retries`, `transport`) live in `LightOnConfiguration` (pydantic, `arbitrary_types_allowed`). `api_key` stays a direct `LightOn()` arg; falls back to `LIGHTON_API_KEY` env.
@@ -506,7 +508,7 @@ models no facet fields locally.
   on purpose: `ask` already has a `model=` for answer generation, and two
   differently-meaning model names in one call is a trap. Paying for inference stays an
   explicit `ContentType.scope(..., model=...)`. Known ceiling: `True` swallows
-  `warnings`, so an unfiltered search doesn't say why; the README points at resolving
+  `warnings`, so an unfiltered search doesn't say why; the docs point at resolving
   the scope yourself.
 - **`ContentTypeRef = ContentType | str`** (content_type.py, exported) is the type of
   every parameter that names a content type: `ask`/`search`'s `content_type`,
@@ -596,12 +598,22 @@ cascading `undefine` teardown.
   mix a bare default with a `Field`. This applies to the curated schemas at the package
   root, NOT the generated `types/api/` (regenerated), those already carry descriptions
   from the OpenAPI schema.
-- **Docs code examples use the context-manager pattern**: every README/docstring snippet
+- **Docs code examples use the context-manager pattern**: every README/docs/docstring snippet
   that instantiates a client does so as `with LightOn() as client:` (the client implements
   `__enter__`/`__exit__` and closes its httpx pool on exit), not a bare `client = LightOn()`.
   Snippets that only *use* a client may assume one opened that way rather than repeating it.
-- **No em-dashes in documentation** (`—`): not in README, AGENTS.md, docstrings, or code
+- **No em-dashes in documentation** (`—`): not in README, `docs/`, AGENTS.md, docstrings, or code
   comments. Use a comma, colon, parentheses, or two sentences instead.
-- **Keep the README Contents (table of contents) in sync**: whenever you add, remove,
-  rename, or reorder a `##` section in `README.md`, update the `## Contents` list in the
-  same change (matching order and GitHub anchor slugs). Don't let it drift.
+- **The README is an overview, `docs/` is the guide.** The README keeps one short
+  paragraph and one snippet per feature, about 120 lines in all. Options, edge cases and
+  less common features go to the matching page in `docs/`, never back into the README.
+  Write for a reader in a hurry: what it does, a snippet, then only the behavior that
+  would surprise them. Design rationale belongs here, not in the docs.
+- **README links are absolute GitHub URLs**: it is also the PyPI page, where relative
+  links break. Pages in `docs/` link to each other relatively.
+- **Keep page contents in sync**: when you add, remove or rename a `##` section in a
+  `docs/` page that opens with a list of links, update that list in the same change, and
+  any link pointing at the old anchor.
+- **Examples are real scripts**: one file each, runnable with `uv run examples/<name>.py`,
+  solving a whole use case with the SDK alone. ruff and ty cover them like the rest of
+  the repo, so an API change that breaks one fails CI.
