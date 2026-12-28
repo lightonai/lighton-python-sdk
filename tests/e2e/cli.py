@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 import time
 import traceback
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -59,6 +59,7 @@ from lighton import (
     wait_all,
 )
 from lighton.exceptions import LightOnAPIError, NotFoundError
+from lighton.types.api import AskResultItem, SearchResultItem
 
 DOCS_DIR = Path(__file__).parent / "documents"
 JOB_TIMEOUT = 300.0
@@ -631,6 +632,23 @@ def facet_filters(c: Ctx) -> None:
     _say(f"ask with facet filters → {len(r.results)} source chunk(s)")
 
 
+def _say_blocks(results: Sequence[SearchResultItem | AskResultItem]) -> None:
+    """Report `include_blocks=True`, and check the boxes of any grounded result.
+
+    Whether an upload is grounded is the deployment's call, there is no upload
+    option for it, so finding no blocks is reported rather than failed.
+    """
+    blocks = [b for r in results for b in r.blocks or []]
+    if not blocks:
+        _say("no grounded result, blocks unchecked", typer.colors.YELLOW)
+        return
+    for b in blocks:
+        assert b.page_number >= 1, f"block on page {b.page_number}"
+        assert 0 <= b.top_left_x <= b.bottom_right_x <= 1000, f"off the grid: {b}"
+        assert 0 <= b.top_left_y <= b.bottom_right_y <= 1000, f"off the grid: {b}"
+    _say(f"{len(blocks)} layout block(s), all on the 0-1000 grid")
+
+
 @step
 def search(c: Ctx) -> None:
     """workspace-scoped → file-scoped → tag-scoped."""
@@ -642,10 +660,11 @@ def search(c: Ctx) -> None:
         max_results=5,
         mode=SearchMode.text,
         relevance_scoring=RelevanceScoring.scoring_and_filtering,
-        include_bboxes=True,
+        include_blocks=True,
     ).results
     assert hits, f"workspace-scoped search for {query!r} returned nothing"
     _say(f"{len(hits)} chunk(s) in the workspace, top score {hits[0].score}")
+    _say_blocks(hits)
 
     assert c.client.search(query, files=[f], max_results=3).results, (
         "file-scoped search returned nothing"
@@ -666,9 +685,11 @@ def ask(c: Ctx) -> None:
         workspaces=[c.workspace()],
         max_results=5,
         relevance_scoring=RelevanceScoring.scoring_and_filtering,
+        include_blocks=True,
     )
     assert r.answer, f"ask({query!r}) returned an empty answer"
     _say(f"answer ({len(r.results)} source chunk(s)): {r.answer[:160]}")
+    _say_blocks(r.results)
 
     # structured output: the answer comes back as JSON text matching the schema.
     s = c.client.ask(query, workspaces=[c.workspace()], schema=GroundedAnswer)

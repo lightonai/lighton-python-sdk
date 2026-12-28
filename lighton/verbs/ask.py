@@ -78,6 +78,7 @@ class AskMixin(_VerbClient):
         scope: FacetScope | bool = ...,
         max_results: int | None = ...,
         relevance_scoring: RelevanceScoring | None = ...,
+        include_blocks: bool | None = ...,
         model: str | None = ...,
         schema: type[BaseModel] | dict[str, Any] | None = ...,
         stream: Literal[False] = ...,
@@ -95,6 +96,7 @@ class AskMixin(_VerbClient):
         scope: FacetScope | bool = ...,
         max_results: int | None = ...,
         relevance_scoring: RelevanceScoring | None = ...,
+        include_blocks: bool | None = ...,
         model: str | None = ...,
         schema: type[BaseModel] | dict[str, Any] | None = ...,
         stream: Literal[True],
@@ -111,6 +113,7 @@ class AskMixin(_VerbClient):
         scope: FacetScope | bool = False,
         max_results: int | None = None,
         relevance_scoring: RelevanceScoring | None = None,
+        include_blocks: bool | None = None,
         model: str | None = None,
         schema: type[BaseModel] | dict[str, Any] | None = None,
         stream: bool = False,
@@ -144,6 +147,11 @@ class AskMixin(_VerbClient):
             max_results: Chunks to retrieve for context (1–50; server default 10).
             relevance_scoring: RelevanceScoring, .scoring_and_filtering (default),
                 .scoring_only, or .none.
+            include_blocks: Attach to each result the layout blocks its chunk was cut
+                from, as `.blocks`: type, page number and bounding box on a 0-1000
+                grid of the page (origin top-left), to highlight the source. Only
+                documents ingested with grounding have them: `.blocks` is None on
+                any other result, vision-mode ones included.
             model: LLM for answer generation; platform default if omitted.
             schema: Constrain the answer to structured output, a pydantic model
                 class or a JSON-Schema dict (same inputs as `extract`, sent as
@@ -182,6 +190,7 @@ class AskMixin(_VerbClient):
             attribute=attribute,
             max_results=max_results,
             relevance_scoring=relevance_scoring,
+            include_blocks=include_blocks,
             model=model,
             response_format=as_json_schema(schema) if schema is not None else None,
         )

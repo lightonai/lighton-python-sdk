@@ -33,7 +33,7 @@ class SearchMixin(_VerbClient):
         mode: SearchMode | None = None,
         relevance_scoring: RelevanceScoring | None = None,
         include_image: bool | None = None,
-        include_bboxes: bool | None = None,
+        include_blocks: bool | None = None,
     ) -> SearchResponse:
         """POST /api/v3/search, retrieve relevant passages (no generation).
 
@@ -64,7 +64,11 @@ class SearchMixin(_VerbClient):
             relevance_scoring: RelevanceScoring, .scoring_and_filtering (default),
                 .scoring_only, or .none.
             include_image: Attach a base64 page image to each result.
-            include_bboxes: Attach chunk bounding boxes (PDF text-mode only).
+            include_blocks: Attach to each result the layout blocks its chunk was cut
+                from, as `.blocks`: type, page number and bounding box on a 0-1000
+                grid of the page (origin top-left), to highlight the source. Only
+                documents ingested with grounding have them: `.blocks` is None on
+                any other result, vision-mode ones included.
 
         Returns:
             The ranked search results.
@@ -87,7 +91,7 @@ class SearchMixin(_VerbClient):
             mode=mode,
             relevance_scoring=relevance_scoring,
             include_image=include_image,
-            include_bboxes=include_bboxes,
+            include_blocks=include_blocks,
         )
         return SearchResponse.model_validate(
             self._request("POST", "/api/v3/search", json=body)
