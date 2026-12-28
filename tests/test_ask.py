@@ -330,6 +330,29 @@ def test_ask_sends_include_blocks_in_both_modes(stream):
     assert seen["body"] == {"query": "q", "include_blocks": True}
 
 
+def test_list_generation_models():
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert (req.method, req.url.path) == ("GET", "/api/v3/ask/models")
+        model = {
+            "technical_name": "mistral-large-latest",
+            "name": "Mistral Large",
+            "description": "",
+            "model_type": "Large Language Model",
+            "litellm_model": None,
+            "source": "managed",
+            "is_default": True,
+        }
+        custom = {**model, "technical_name": "custom-1-x", "is_default": False}
+        return httpx.Response(200, json=[model, custom])
+
+    models = make_client(handler).list_generation_models()
+    # a bare JSON array, kept in the server's order
+    assert [(m.technical_name, m.is_default) for m in models] == [
+        ("mistral-large-latest", True),
+        ("custom-1-x", False),
+    ]
+
+
 # --- scope= ----------------------------------------------------------------
 
 SCOPE_BODY = {
