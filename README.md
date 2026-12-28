@@ -386,9 +386,10 @@ One wrinkle: **only `list()` returns `taxonomy`**. The detail endpoint leaves th
 field out, so `get()` and `refresh()` neither populate it nor clear an already-loaded
 value; re-list when you want fresh coverage numbers.
 
-The reverse holds for **`user_permissions`**: only `get()`/`refresh()` return it
-(`list()` leaves it `None`). It says what *you* may do there, a workspace-scoped API
-key's limits included, so check it before an upload instead of catching a 403:
+The reverse holds for `user_permissions`, `members_count` and `imports`: only
+`get()`/`refresh()` return them (`list()` leaves them `None`). **`user_permissions`**
+says what *you* may do there, a workspace-scoped API key's limits included, so check it
+before an upload instead of catching a 403:
 
 ```python
 ws = Workspace.get(client, 7)
@@ -396,8 +397,18 @@ if ws.user_permissions and ws.user_permissions.can_upload_files:
     ws.ingest(File(path="report.pdf"))
 ```
 
-On a synced workspace, `sync.credentials_rejected` means syncing has stopped until
-someone replaces the credentials. For SMB shares, `sync.walk` reports the directory
+A synced workspace can have several sources. `list()` gives their number
+(`imports_count`) and `sync` sums them up as one, so read `imports` to see each:
+
+```python
+for source in Workspace.get(client, 7).imports or []:
+    print(source.source_name, source.last_status, source.next_import_date)
+```
+
+When a sync fails for a reason you can fix, `sync.failure_code` names it
+(`SyncFailureCode`): rejected credentials, or a share or path that doesn't exist.
+`sync.credentials_rejected` means syncing has stopped until someone replaces the
+credentials. For SMB shares, `sync.walk` reports the directory
 walk's progress; read `walk.complete` rather than `last_status`, which says "success"
 after every batch of a scan that can take days.
 

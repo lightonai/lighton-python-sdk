@@ -3,6 +3,7 @@ from lighton.types.file import ExternalMetadata, Thumbnail
 from lighton.types.workspace import (
     RootContentType,
     SyncWalk,
+    WorkspaceImport,
     WorkspacePermissions,
     WorkspaceSync,
     WorkspaceTaxonomy,
@@ -14,6 +15,7 @@ __all__ = [
     "RootContentType",
     "SyncWalk",
     "Thumbnail",
+    "WorkspaceImport",
     "WorkspacePermissions",
     "WorkspaceSync",
     "WorkspaceTaxonomy",

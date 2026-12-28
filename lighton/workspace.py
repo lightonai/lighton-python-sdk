@@ -20,6 +20,7 @@ from lighton._active_record import _ActiveRecord
 from lighton.batch import BatchIngest, BatchIngestJob
 from lighton.enums import ExecMode, Role
 from lighton.types.workspace import (
+    WorkspaceImport,
     WorkspacePermissions,
     WorkspaceSync,
     WorkspaceTaxonomy,
@@ -81,6 +82,29 @@ class Workspace(_ActiveRecord):
         None,
         description="External datasource this workspace imports from (read-only); "
         "None when documents are uploaded directly.",
+    )
+    imports_count: int | None = Field(
+        None,
+        description=(
+            "How many sources this workspace syncs from, 0 for a manual one "
+            "(read-only). Only `list()` returns it; `get()`/`refresh()` give the "
+            "sources themselves in `imports`."
+        ),
+    )
+    imports: _list[WorkspaceImport] | None = Field(
+        None,
+        description=(
+            "Every source this workspace syncs from, oldest first, empty for a "
+            "manual one (read-only). Only `get()`/`refresh()` return it; `list()` "
+            "leaves it None."
+        ),
+    )
+    members_count: int | None = Field(
+        None,
+        description=(
+            "How many users and groups are members (read-only). Only `get()`/"
+            "`refresh()` return it, and None if you may not list the members."
+        ),
     )
 
     @field_validator("user_role", mode="before")

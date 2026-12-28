@@ -30,6 +30,7 @@ from lighton.enums import (
     Role,
     ScopeMode,
     SearchMode,
+    SyncFailureCode,
     ThumbnailStatus,
 )
 from lighton.file import File, wait_all
@@ -47,6 +48,7 @@ from lighton.types import (
     RootContentType,
     SyncWalk,
     Thumbnail,
+    WorkspaceImport,
     WorkspacePermissions,
     WorkspaceSync,
     WorkspaceTaxonomy,
@@ -96,6 +98,7 @@ __all__ = [
     "ScopeMode",
     "SearchMode",
     "SourcesEvent",
+    "SyncFailureCode",
     "SyncWalk",
     "Tag",
     "Template",
@@ -103,6 +106,7 @@ __all__ = [
     "TokenEvent",
     "ThumbnailStatus",
     "Workspace",
+    "WorkspaceImport",
     "WorkspacePermissions",
     "WorkspaceSync",
     "WorkspaceTaxonomy",

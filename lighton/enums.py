@@ -148,6 +148,14 @@ class RelevanceScoring(StrEnum):
     scoring_and_filtering = "scoring_and_filtering"  # score and drop below threshold
 
 
+class SyncFailureCode(StrEnum):
+    """Why a workspace's last sync failed, when the caller can act on it."""
+
+    credentials_rejected = "credentials_rejected"
+    share_not_found = "share_not_found"
+    path_not_found = "path_not_found"
+
+
 class ScopeMode(StrEnum):
     """How `ContentType.scope()` infers filters: coverage against speed and cost."""
 
