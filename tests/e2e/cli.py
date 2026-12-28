@@ -182,6 +182,7 @@ def workspace(c: Ctx) -> None:
     _say(
         f"user_role={listed.user_role}, sync={listed.sync and listed.sync.datasource_type}"
     )
+    assert listed.imports_count == 0, "a manual workspace syncs from nothing"
 
     ws.description = "renamed by e2e"
     ws.save()
@@ -189,6 +190,9 @@ def workspace(c: Ctx) -> None:
     assert ws.description == "renamed by e2e", "save() did not persist"
     perms = ws.user_permissions
     assert perms and perms.can_upload_files, "owner should be able to upload"
+    assert perms.can_add_import is False, "nothing to add a source to when manual"
+    assert ws.imports == [], f"a manual workspace has no imports: {ws.imports}"
+    assert ws.members_count, "the owner is a member, and may list the members"
     _say("list / get / save / refresh ok")
 
 

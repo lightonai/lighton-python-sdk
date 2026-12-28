@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from lighton import LightOn, Role, Workspace
+from lighton import LightOn, Role, SyncFailureCode, Workspace
 from lighton.types import LightOnConfiguration
 from lighton.workspace import _BASE
 
@@ -202,3 +202,40 @@ def test_user_permissions_come_from_the_detail_endpoint_only():
     assert ws.user_permissions is not None
     assert ws.user_permissions.can_upload_files
     assert not ws.user_permissions.can_delete_workspace
+    # added in API 3.18.0: absent from an older deployment, which must still parse
+    assert ws.user_permissions.can_add_import is None
+
+
+def test_sources_are_counted_by_list_and_detailed_by_get():
+    source = {
+        "id": 1,
+        "workspace_id": 7,
+        "datasource_id": 3,
+        "datasource_type": "sharepoint",
+        "source_name": "Contracts",
+        "filter_criteria": {"folder_path": "/Contracts", "recursive": True},
+        "last_status": "failed",
+        "next_import_date": None,
+        "first_synced_at": "2026-12-01T08:00:00Z",
+    }
+    sync = {"datasource_id": 3, "failure_code": "path_not_found"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        row = {"id": 7, "name": "Docs", "sync": sync}
+        if request.url.path.endswith("/7"):
+            return httpx.Response(
+                200, json={**row, "imports": [source], "members_count": 4}
+            )
+        listed = {**row, "imports_count": 1}
+        return httpx.Response(200, json={"results": [listed], "next": None})
+
+    [ws] = Workspace.list(_make_client(handler))
+    assert (ws.imports_count, ws.imports, ws.members_count) == (1, None, None)
+    assert ws.sync is not None and ws.sync.datasource_id == 3
+    assert ws.sync.failure_code is SyncFailureCode.path_not_found
+
+    ws.refresh()
+    assert ws.members_count == 4
+    assert ws.imports is not None and ws.imports[0].source_name == "Contracts"
+    assert ws.imports[0].filter_criteria["folder_path"] == "/Contracts"
+    assert ws.imports_count == 1  # list-only, so a refresh leaves it in place

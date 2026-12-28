@@ -12,6 +12,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from lighton.enums import SyncFailureCode
+
 
 class RootContentType(BaseModel):
     """How many of a workspace's documents sit under one root content type."""
@@ -89,11 +91,14 @@ class SyncWalk(BaseModel):
 class WorkspaceSync(BaseModel):
     """The external datasource a workspace imports from, when one is connected.
 
-    None on a workspace whose documents were uploaded directly.
+    None on a workspace whose documents were uploaded directly. A workspace syncing
+    from several sources reports them here as one: the worst status and that
+    source's failure, the counts summed. `Workspace.imports` has each source.
     """
 
     model_config = ConfigDict(extra="ignore")
 
+    datasource_id: int | None = Field(None, description="Id of the datasource.")
     name: str | None = Field(None, description="Sync configuration name.")
     datasource_type: str | None = Field(
         None, description="Kind of connected datasource (read-only)."
@@ -118,6 +123,12 @@ class WorkspaceSync(BaseModel):
         None,
         description="True when the source refused the credentials: syncing has "
         "stopped and won't retry until the credentials are replaced.",
+    )
+    failure_code: SyncFailureCode | None = Field(
+        None,
+        description="Why the last sync failed, when it is something you can fix: "
+        "rejected credentials, or a share or path that doesn't exist. None otherwise, "
+        "other failures included.",
     )
     editable: bool | None = Field(
         None, description="Whether the caller may change this configuration."
@@ -152,6 +163,33 @@ class WorkspaceSync(BaseModel):
     )
 
 
+class WorkspaceImport(BaseModel):
+    """One source a workspace syncs from, e.g. a SharePoint folder."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: int = Field(description="Id of this import.")
+    workspace_id: int = Field(description="Workspace it syncs into.")
+    datasource_id: int = Field(description="Datasource it reads from.")
+    datasource_type: str = Field(
+        description="Kind of datasource, the same for every import of a workspace."
+    )
+    source_name: str = Field(
+        description="What it syncs, human-readable: a folder, knowledge base or URL."
+    )
+    filter_criteria: Any = Field(
+        None,
+        description="What it syncs, as configured; keys depend on `datasource_type`.",
+    )
+    last_status: str = Field(description="Status of its latest sync.")
+    next_import_date: datetime | None = Field(
+        None, description="When it syncs next; None if nothing is scheduled."
+    )
+    first_synced_at: datetime | None = Field(
+        None, description="When its first sync started; None until one has."
+    )
+
+
 class WorkspacePermissions(BaseModel):
     """What the caller may do on a workspace, a scoped API key's limits included.
 
@@ -175,6 +213,17 @@ class WorkspacePermissions(BaseModel):
     can_operate_datasource: bool = Field(
         description="May replace the datasource's credentials or pause/resume it; "
         "unlike `can_edit_datasource`, survives the post-sync lock."
+    )
+    # Optional, unlike their siblings: an API older than 3.18.0 doesn't send them.
+    can_connect_datasource: bool | None = Field(
+        None,
+        description="May turn this workspace into a synced one; True only for the "
+        "owner of an empty manual workspace. None before API 3.18.0.",
+    )
+    can_add_import: bool | None = Field(
+        None,
+        description="May add a source to this synced workspace; False for a manual "
+        "one or a single-source datasource type. None before API 3.18.0.",
     )
     can_delete_workspace: bool = Field(description="May delete the workspace.")
     can_manage_members: bool = Field(
